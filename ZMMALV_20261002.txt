@@ -1,0 +1,3451 @@
+*&=====================================================================*
+*& Report  ZMMALV
+*&---------------------------------------------------------------------*
+*&   00. SE93 설정 : Program and Selection Screen(Report Trxn)
+*&   01. LOAD-OF-PROGRAM
+*&    - 조건: 프로그램이 Internal Session에 로드될 때
+*&    - 설명: 각 Internal Session당 1회만 실행. 전역 데이터 초기화 목적.
+*&   02. INITIALIZATION
+*&    - 조건: LOAD-OF-PROGRAM 직후, Selection Screen 처리 이전
+*&    - 설명: Selection Screen 입력 필드 초기값 설정 목적. 1회만 실행.
+*&   03. AT SELECTION-SCREEN OUTPUT
+*&    - 조건: Selection Screen 표시 직전 (렌더링 전)
+*&    - 설명: VRM_SET_VALUES 등 Drop-Down 등록 적기.
+*&           Selection Screen 재표시 시마다 반복 실행.
+*&   04. AT SELECTION-SCREEN ON <field>
+*&    - 조건: 특정 필드 입력 후 포커스 이동 시
+*&    - 설명: 개별 필드 유효성 검사 목적. 해당 필드 조작 시마다 실행.
+*&   05. AT SELECTION-SCREEN
+*&    - 조건: 사용자가 Selection Screen에서 실행(F8) 또는 Enter 입력 시
+*&    - 전체 입력값 유효성 검사 목적.
+*&      오류 시 Selection Screen 재표시 → 위 03번부터 반복.
+*&   06. START-OF-SELECTION
+*&    - 조건: Selection Screen 처리 완료 후
+*&    - 설명: Executable Program의 표준 처리 블록. 명시 안해도 묵시적으로 존재.
+*&   07. GET / GET LATE
+*&    - 조건: Logical Database(LDB) 연결 시 노드 데이터 읽을 경우
+*&    - 설명: LDB 미사용 시 해당 없음
+*&   08. END-OF-SELECTION
+*&    - 조건: START-OF-SELECTION의 마지막 문장 실행 후
+*&    - 설명: 후처리 로직 구현 목적
+*&   09. TOP-OF-PAGE / END-OF-PAGE
+*&    - 조건: WRITE 등으로 새 페이지 시작 시 / 페이지 하단 도달 시
+*&    - 설명: Classical List 출력 시에만 해당
+*&   10. AT LINE-SELECTION
+*&    - 조건: 사용자가 List 라인 더블클릭(F2) 시
+*&    - 설명: Interactive Report 전용. sy-ucomm = 'PICK'
+*&   11. AT USER-COMMAND
+*&    - 조건: 사용자가 GUI Function Key 클릭 시
+*&    - 설명: sy-ucomm으로 커맨드 구분
+*&   12. AT PF<nn>
+*&    - 조건: 사용자가 F5~F12 기능키 입력 시
+*&    - 설명: Interactive Report 전용. nn은 키 번호.
+*&---------------------------------------------------------------------*
+REPORT ZMMALV.
+
+INCLUDE ZMMALV_TOP. "공통 변수/상수 정의
+INCLUDE ZMMALV_CLS. "Classes
+INCLUDE ZMMALV_O01. "Outputs
+INCLUDE ZMMALV_I01. "Handling User's Inputs
+INCLUDE ZMMALV_F01. "Forms(SubRoutines)
+
+* SELECTION-SCREEN 블록은 INCLUDE 문 이후, INITIALIZATION 이전에 선언합니다.
+SELECTION-SCREEN BEGIN OF BLOCK blk_init
+    WITH FRAME TITLE BI_Title.
+  PARAMETERS:
+    p_script LIKE (lv_param0) OBLIGATORY AS ListBox VISIBLE
+      LENGTH 20 DEFAULT 'SMPL' USER-COMMAND usc,
+    p_itab   LIKE (lv_param1) OBLIGATORY AS LISTBOX VISIBLE
+      LENGTH 20 DEFAULT 'VIA_SCRIPT' MODIF ID itb.
+SELECTION-SCREEN END OF BLOCK blk_init.
+
+LOAD-OF-PROGRAM.
+  BI_Title  = 'Control Options'.
+  lv_param0 = 'T462T-ERGTX'. "선택규칙설명, C(40)
+  lv_param1 = 'T588M-DBILD'. "화면 제어,    C(50)
+  p_itab    = 'VIA_SCRIPT'. "DEFINE@GUI
+
+INITIALIZATION.
+
+AT SELECTION-SCREEN OUTPUT.        "← Drop-Down 등록 이벤트
+  DEFINE SET_DDLB.
+    ls_value-key  = &1. "KEY(40)  TYPE C
+    ls_value-text = &2. "TEXT(80) TYPE C
+    APPEND ls_value TO lt_values.
+  END-OF-DEFINITION.
+
+  "--- p_script 드롭다운 등록 ---
+  CLEAR lt_values.
+  set_ddlb 'SMPL'   'Just 3 lines of SQL w/o LT_DATA'.
+  set_ddlb 'OLD1'   'MM60 + LT_DATA GUI에서 지정'.
+  set_ddlb 'OLD2'   'MM60 + LT_DATA Script 지정'.
+  set_ddlb 'DCLN'   '동적 선택(장) + CTE + Loop + 화면 이동'.
+  set_ddlb 'DCLS'   '동적 선택(단) + CTE + Loop + 화면 이동'.
+  set_ddlb 'DD0T'   'CTE 활용 Table/CDS 필드 검색 및 조회'.
+  set_ddlb 'DD1T'   'DCLS 활용 "Table" 필드 검색 및 조회'.
+  CALL FUNCTION 'VRM_SET_VALUES'
+    EXPORTING id     = 'P_SCRIPT'  "← PARAMETERS 이름 대문자
+              values = lt_values.
+
+  "--- p_itab 드롭다운 등록 ---
+  CLEAR lt_values.
+  set_ddlb 'VIA_SCRIPT' 'LT_DATA Script 지정'.
+  set_ddlb 'DEFINE@GUI' 'LT_DATA GUI에서 지정'.
+  CALL FUNCTION 'VRM_SET_VALUES'
+    EXPORTING id     = 'P_ITAB'    "← PARAMETERS 이름 대문자
+              values = lt_values.
+
+  "--- p_itab Grey / 활성 Toggle 제어 (screen-active : 항상 1 유지) ---
+  DEFINE SET_SCRN_ITB_Grey.
+    LOOP AT SCREEN.
+      IF screen-group1 = 'ITB'.
+        screen-input = &1. "Greyed : 0, Activated : 1
+        MODIFY SCREEN.
+      ENDIF.
+    ENDLOOP.
+  END-OF-DEFINITION.
+
+  IF p_script = 'OLD1'.
+    p_itab = 'DEFINE@GUI'.
+  ELSE.
+    p_itab = 'VIA_SCRIPT'.
+  ENDIF.
+  SET_SCRN_ITB_Grey 0.
+
+AT SELECTION-SCREEN. "SE93 > Start Options > Selection Screen : 1000
+  IF p_script IS INITIAL. " 입력값 유효성 검사 (필요 시)
+    MESSAGE e001(00) WITH '조건(Control Option 1)을 입력하세요.'.
+  ENDIF.
+  IF p_itab IS INITIAL.   " 입력값 유효성 검사 (필요 시)
+    MESSAGE e001(00) WITH '조건(Control Option 2)을 입력하세요.'.
+  ENDIF.
+
+START-OF-SELECTION.
+  g_script = p_script.
+  g_iTab   = p_itab.
+
+* PERFORM INIT. "『 MODULE pbo_0100 OUTPUT 』으로 이동함
+  CALL SCREEN 100.
+*&=====================================================================*
+*&  화면번호 100, 흐름로직 탭
+*&    GUI Status > Application tool bar : FULL(Full Screen On/Off), EXEC
+*&                임의 지정 기능키 : F8 ... ICON_EXECUTE_OBJECT
+*&                                   Ctrl-F12 ... ICON_TOGGLE_DISPLAY
+*&---------------------------------------------------------------------*
+PROCESS BEFORE OUTPUT.
+  MODULE STATUS_0100.
+  MODULE pbo_0100.
+
+PROCESS AFTER INPUT.
+  MODULE USER_COMMAND_0100.
+*&=====================================================================*
+*&  Include           ZMMALV_TOP
+*&---------------------------------------------------------------------*
+
+TABLES: mara.
+DATA: ok_code   TYPE sy-ucomm.
+
+DATA:
+  gr_container          TYPE REF TO cl_gui_docking_container,
+  gr_splitter           TYPE REF TO cl_gui_splitter_container,
+  gr_splitter_left      TYPE REF TO cl_gui_splitter_container,
+  gr_editor_src         TYPE REF TO cl_gui_textedit,
+  gr_editor_out         TYPE REF TO cl_gui_textedit,
+  gr_alv                TYPE REF TO cl_gui_alv_grid,
+  gr_alv_types          TYPE REF TO cl_gui_alv_grid,
+  gr_left_container     TYPE REF TO cl_gui_container,
+  gr_type_container     TYPE REF TO cl_gui_container,
+  gr_src_container      TYPE REF TO cl_gui_container,
+  gr_out_container      TYPE REF TO cl_gui_container,
+
+  gs_layout             TYPE lvc_s_layo,
+  gt_fieldcat           TYPE lvc_t_fcat,
+  gs_fieldcat           TYPE lvc_s_fcat,
+  gt_ui_functions       TYPE ui_functions,
+
+  gs_layout_types       TYPE lvc_s_layo,
+  gt_fieldcat_types     TYPE lvc_t_fcat,
+  gs_fieldcat_types     TYPE lvc_s_fcat,
+  gt_ui_functions_types TYPE ui_functions,
+
+  gt_events             TYPE cntl_simple_events,
+  gs_event              TYPE cntl_simple_event,
+
+  g_time                TYPE timespan,
+
+  gr_data               TYPE REF TO data,
+
+  g_mode(10)            TYPE c,
+  g_alv_rowcount        TYPE i,
+
+  g_refresh_alv,
+  g_refresh_alv_types,
+  g_src_area_visible(1) TYPE c VALUE 'X',
+
+  g_iTab(10)            TYPE c
+     VALUE 'VIA SCRIPT', "VIA SCRIPT, DEFINE@GUI; (LT_DATA Toggle-1)
+  g_script(40)          TYPE C VALUE 'SMPL',
+  lt_values             TYPE vrm_values,
+  ls_value              TYPE vrm_value,
+  lv_param0             TYPE DD03L-FIELDNAME,
+  lv_param1             TYPE DD03L-FIELDNAME,
+
+  " Navigation policy for result ALV
+  " - gv_nav_use_hotspot: single click on hotspot (&IC1)
+  " - gv_nav_use_dblclick: double-click navigation
+  gv_nav_use_hotspot  TYPE c LENGTH 1 VALUE 'X',
+  gv_nav_use_dblclick TYPE c LENGTH 1 VALUE ''.
+
+TYPES: BEGIN OF ty_hotspot_action,
+         fieldname TYPE lvc_fname,
+         action_id TYPE char40,
+         ref1      TYPE lvc_fname,
+         ref2      TYPE lvc_fname,
+       END OF ty_hotspot_action.
+
+DATA: gt_hotspot_actions TYPE STANDARD TABLE OF ty_hotspot_action
+        WITH DEFAULT KEY,
+      gs_hotspot_action  TYPE ty_hotspot_action.
+
+DATA: BEGIN OF gt_types OCCURS 0,
+        fieldname LIKE dd03d-fieldname,
+        operation LIKE dd03d-fieldname  VALUE 'LIKE',
+        typename LIKE dd03d-fieldname,
+      END OF gt_types.
+
+CONSTANTS: c_left_width_on   TYPE i VALUE 45,
+           c_right_width_on  TYPE i VALUE 55,
+           c_left_width_off  TYPE i VALUE 0,
+           c_right_width_off TYPE i VALUE 100.
+
+FIELD-SYMBOLS: <gt_main> TYPE table.
+
+* FORM Set_Editor_SRC의 LT_LINE에 사용하기 위해 추가함 (2026-10-02)
+TYPES: BEGIN OF ty_line,
+         line(255) TYPE c,
+       END OF ty_line,
+  ty_lt_line TYPE STANDARD TABLE OF ty_line WITH NON-UNIQUE DEFAULT KEY.
+*&=====================================================================*
+*&  Include           ZMMALV_CLS
+*&---------------------------------------------------------------------*
+CLASS lcl_event_receiver DEFINITION DEFERRED.
+
+DATA : gr_event_types     TYPE REF TO lcl_event_receiver.
+
+*----------------------------------------------------------------------*
+*       CLASS lcl_event_receiver DEFINITION
+*----------------------------------------------------------------------*
+*
+*----------------------------------------------------------------------*
+CLASS lcl_event_receiver DEFINITION.
+
+  PUBLIC SECTION.
+    METHODS : handle_double_click
+              FOR EVENT double_click OF cl_gui_alv_grid
+                IMPORTING
+                  e_column
+                  es_row_no.
+
+    METHODS : handle_user_command
+              FOR EVENT user_command OF cl_gui_alv_grid
+                IMPORTING
+                  e_ucomm.
+
+    METHODS : handle_hotspot_click
+              FOR EVENT hotspot_click OF cl_gui_alv_grid
+                IMPORTING
+                  e_column_id
+                  es_row_no.
+
+    METHODS : handle_menu_button
+              FOR EVENT menu_button OF cl_gui_alv_grid
+                IMPORTING
+                  e_object
+                  e_ucomm.
+
+    METHODS : handle_toolbar
+              FOR EVENT toolbar OF cl_gui_alv_grid
+                IMPORTING
+                  e_object
+                  e_interactive.
+
+    METHODS : handle_button_click
+              FOR EVENT button_click OF cl_gui_alv_grid
+                IMPORTING
+                  es_col_id
+                  es_row_no.
+
+    METHODS : handle_data_changed
+              FOR EVENT data_changed OF cl_gui_alv_grid
+                IMPORTING
+                  er_data_changed
+                  e_onf4
+                  e_onf4_before
+                  e_onf4_after
+                  e_ucomm.
+    METHODS : handle_data_changed_finished
+              FOR EVENT data_changed_finished OF cl_gui_alv_grid
+                IMPORTING
+                  e_modified
+                  et_good_cells.
+
+    METHODS : handle_editor_double_click
+              FOR EVENT dblclick OF cl_gui_textedit.
+  PROTECTED SECTION.
+
+
+  PRIVATE SECTION.
+
+ENDCLASS.                    "ZMMALV_CLS > lcl_event_receiver DEFINITION
+*----------------------------------------------------------------------*
+*       CLASS lcl_event_receiver IMPLEMENTATION
+*----------------------------------------------------------------------*
+*
+*----------------------------------------------------------------------*
+CLASS lcl_event_receiver IMPLEMENTATION.
+
+  METHOD handle_double_click.
+    PERFORM handle_double_click USING e_column
+                                      es_row_no.
+  ENDMETHOD.                    "handle_double_click
+
+  METHOD handle_user_command.
+    PERFORM handle_user_command USING e_ucomm.
+  ENDMETHOD.                    "handle_toolbar_click
+
+  METHOD handle_hotspot_click.
+    PERFORM handle_hotspot_click USING e_column_id
+                                       es_row_no.
+  ENDMETHOD.                    "handle_hotspot_click
+
+  METHOD handle_menu_button.
+    PERFORM handle_menu_button USING e_object e_ucomm.
+  ENDMETHOD.                    "handle_menu_button
+
+  METHOD handle_toolbar.
+    PERFORM handle_toolbar USING e_object e_interactive.
+  ENDMETHOD.                    "handle_toolbar
+
+  METHOD handle_button_click.
+  ENDMETHOD.                    "handle_button_click
+
+  METHOD handle_data_changed.
+    PERFORM handle_data_changed USING er_data_changed.
+  ENDMETHOD.                    "handle_data_changed
+
+  METHOD handle_data_changed_finished.
+    PERFORM handle_data_changed_finished TABLES et_good_cells
+                                         USING  e_modified.
+  ENDMETHOD.                    "HANDLE_data_changed_finished
+
+  METHOD handle_editor_double_click.
+    PERFORM handle_editor_double_click.
+  ENDMETHOD.                    "handle_editor_double_click
+ENDCLASS.                    "ZMMALV_CLS > lcl_event_receiver IMPLEMENTATION
+*&=====================================================================*
+*&  Include           ZMMALV_O01
+*&---------------------------------------------------------------------*
+*&---------------------------------------------------------------------*
+*&      Module  STATUS_0100  OUTPUT
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+MODULE status_0100 OUTPUT.
+  SET PF-STATUS '0100'.
+  SET TITLEBAR '0100'.
+ENDMODULE.                 " ZMMALV_O01 > MODULE STATUS_0100 OUTPUT
+*&---------------------------------------------------------------------*
+*&      Module  PBO_0100  OUTPUT
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+MODULE pbo_0100 OUTPUT.
+  IF LINES( gt_types ) EQ 0.
+    PERFORM INIT.
+  ENDIF.
+
+  IF gr_splitter IS INITIAL.
+    PERFORM set_splitter.
+  ENDIF.
+
+  IF gr_editor_src IS INITIAL.
+    PERFORM set_editor_src.
+*  else.
+*    PERFORM check_editor_src.
+  ENDIF.
+
+  IF gr_alv_types IS INITIAL.
+    PERFORM create_alv_types.
+  ENDIF.
+
+  IF ok_code = 'EXEC'.
+    IF gr_editor_out IS NOT INITIAL.
+      gr_editor_out->free( ).
+      CLEAR gr_editor_out.
+    ENDIF.
+
+    IF gr_alv IS NOT INITIAL.
+      gr_alv->free( ).
+      CLEAR gr_alv.
+    ENDIF.
+
+    PERFORM execute.
+    IF g_mode <> 'ERROR' AND g_alv_rowcount > 0 AND g_src_area_visible = 'X'.
+      PERFORM toggle_src_area.
+    ENDIF.
+  ENDIF.
+
+  IF g_refresh_alv_types EQ 'X'.
+    CLEAR g_refresh_alv_types.
+    PERFORM alv_refresh USING gr_alv_types.
+  ENDIF.
+
+ENDMODULE.                 " ZMMALV_O01 > MODULE PBO_0100 OUTPUT
+*&=====================================================================*
+*& Include          ZMMALV_I01
+*&---------------------------------------------------------------------*
+
+*&---------------------------------------------------------------------*
+*&      Module  USER_COMMAND_0100  INPUT
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+MODULE USER_COMMAND_0100 INPUT.
+  CALL METHOD CL_GUI_CFW=>DISPATCH.
+
+  IF SY-UNAME = 'PARK.HEESANG'.
+  else.
+    message e077(S#).
+  endif.
+  ok_code = sy-ucomm.
+
+  CASE ok_code.
+    WHEN 'EXIT' OR 'CANC'.
+      PERFORM release_object.
+      LEAVE PROGRAM.
+    WHEN 'BACK'.
+      PERFORM release_object.
+      LEAVE TO SCREEN 0.
+    WHEN 'EXEC'.
+      PERFORM execute_sql.
+    WHEN 'FULL' OR 'TOGL'.
+      PERFORM toggle_src_area.
+  ENDCASE.
+ENDMODULE.                 " ZMMALV_I01 > USER_COMMAND_0100  INPUT
+*&=====================================================================*
+*& Include          ZMMALV_F01
+*&---------------------------------------------------------------------*
+
+*&---------------------------------------------------------------------*
+*&      Form  INIT
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM INIT .
+  CLEAR : GR_SPLITTER,
+          GR_EDITOR_SRC,
+          GR_EDITOR_OUT,
+          GR_ALV.
+
+*  GT_TYPES-FIELDNAME = 'MATNR'.
+*  GT_TYPES-OPERATION = 'LIKE'.
+*  GT_TYPES-TYPENAME = 'MARA-MATNR'.
+*  APPEND GT_TYPES.
+*  CLEAR : GT_TYPES.
+
+* GT_TYPES를 'WITH HEADER LINE'으로 선언한 경우 'VALUE #()' 구문 사용 불가
+* 사례1.
+*    APPEND LINES OF VALUE #(
+*      ( FIELDNAME = 'MATNR' OPERATION = 'LIKE' TYPENAME = 'MARA-MATNR' )
+*      ( FIELDNAME = 'WERKS' OPERATION = 'LIKE' TYPENAME = 'MARC-WERKS' )
+*    ) TO GT_TYPES.
+* 사례2.
+*    GT_TYPES = VALUE #( BASE GT_TYPES
+*      ( FIELDNAME = 'MATNR' OPERATION = 'LIKE' TYPENAME = 'MARA-MATNR' )
+*      ( FIELDNAME = 'WERKS' OPERATION = 'LIKE' TYPENAME = 'MARC-WERKS' )
+*    )
+* 따라서, GT_TYPES의 선언부 변경 없이 그냥 Macro를 사용한다.
+
+  DEFINE set_gt_types.
+    gt_types-fieldname = &1.
+    gt_types-operation = &2.
+    gt_types-typename  = &3.
+    APPEND gt_types.
+    CLEAR gt_types.
+  END-OF-DEFINITION.
+
+  set_gt_types 'MATNR' 'LIKE' 'MARA-MATNR'.
+  set_gt_types 'WERKS' 'LIKE' 'MARC-WERKS'.
+  set_gt_types 'BWTAR' 'LIKE' 'MBEW-BWTAR'.
+  set_gt_types 'MAKTX' 'LIKE' 'MAKT-MAKTX'.
+  set_gt_types 'MTART' 'LIKE' 'MARA-MTART'.
+  set_gt_types 'MATKL' 'LIKE' 'MARA-MATKL'.
+  set_gt_types 'MEINS' 'LIKE' 'MARA-MEINS'.
+  set_gt_types 'EKGRP' 'LIKE' 'MARC-EKGRP'.
+  set_gt_types 'LGFSB' 'LIKE' 'MARC-LGFSB'.
+  set_gt_types 'BESKZ' 'LIKE' 'MARC-BESKZ'.
+  set_gt_types 'SOBSL' 'LIKE' 'MARC-SOBSL'.
+  set_gt_types 'DISPO' 'LIKE' 'MARC-DISPO'.
+  set_gt_types 'DISMM' 'LIKE' 'MARC-DISMM'.
+  set_gt_types 'DISLS' 'LIKE' 'MARC-DISLS'.
+  set_gt_types 'MAABC' 'LIKE' 'MARC-MAABC'.
+  set_gt_types 'BKLAS' 'LIKE' 'MBEW-BKLAS'.
+  set_gt_types 'VPRSV' 'LIKE' 'MBEW-VPRSV'.
+  set_gt_types 'VERPR' 'LIKE' 'MBEW-VERPR'.
+  set_gt_types 'STPRS' 'LIKE' 'MBEW-STPRS'.
+  set_gt_types 'PEINH' 'LIKE' 'MBEW-PEINH'.
+  set_gt_types 'ERNAM' 'LIKE' 'MARA-ERNAM'.
+  set_gt_types 'ERSDA' 'LIKE' 'MARA-ERSDA'.
+  set_gt_types 'AENAM' 'LIKE' 'MARA-AENAM'.
+  set_gt_types 'LAEDA' 'LIKE' 'MARA-LAEDA'.
+
+ENDFORM.                    " ZMMALV_F01 > INIT
+*&---------------------------------------------------------------------*
+*&      Form  EXECUTE_SQL
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM EXECUTE_SQL .
+
+  DATA: ls_row_id      TYPE lvc_s_row,
+        ls_column_id  TYPE lvc_s_col.
+
+  IF LINES( gt_types ) EQ 0.
+    MESSAGE W001(00) WITH '필드를 하나 이상 등록하십시오.'.
+  ELSE.
+    LOOP AT gt_types.
+      IF gt_types-fieldname EQ space.
+        ls_row_id-index = sy-tabix.
+        ls_column_id-fieldname = 'FIELDNAME'.
+        CALL METHOD gr_alv_types->set_current_cell_via_id
+          EXPORTING
+            is_row_id    = ls_row_id
+            is_column_id = ls_column_id.
+        MESSAGE e001(00) WITH '필드명을 입력하세요.'.
+      ENDIF.
+
+      IF gt_types-typename EQ space.
+        ls_row_id-index = sy-tabix.
+        ls_column_id-fieldname = 'TYPENAME'.
+        CALL METHOD gr_alv_types->set_current_cell_via_id
+          EXPORTING
+            is_row_id    = ls_row_id
+            is_column_id = ls_column_id.
+        MESSAGE e001(00) WITH '필드타입을 입력하세요.'.
+      ENDIF.
+    ENDLOOP.
+  ENDIF.
+  g_alv_rowcount = 0.
+  G_MODE = 'EXEC'.
+ENDFORM.                    " ZMMALV_F01 > EXECUTE_SQL
+*&---------------------------------------------------------------------*
+*&      Form  execute
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM EXECUTE.
+  DATA: BEGIN OF LT_LINE OCCURS 0,
+          LINE(255) TYPE C,
+        END OF LT_LINE.
+
+  DATA: BEGIN OF LT_TEXTLINE OCCURS 0,
+          LINE(255) TYPE C,
+        END OF LT_TEXTLINE.
+
+  DATA: BEGIN OF LT_ERROR OCCURS 0,
+          LINE(255) TYPE C,
+        END OF LT_ERROR.
+
+  DATA: PROGRAM_NAME              LIKE SY-CPROG,
+        SYNTAX_CHECK_MESSAGE(128),
+        LINE_NO                   TYPE I,
+        LINE_STR(30)              TYPE C.
+
+  DATA: LV_START LIKE SY-UZEIT,
+      LV_END   LIKE SY-UZEIT,
+      LV_LINE_LEN TYPE I,
+      LV_WARN_TEXT(120) TYPE C.
+
+  " Reset navigation policy per execution; sample script can override it.
+  GV_NAV_USE_HOTSPOT = 'X'.
+  GV_NAV_USE_DBLCLICK = ''.
+  " PERFORM INIT_DEFAULT_HOTSPOT_ACTIONS.  "Comment : 2026-08-10 (Mon)
+
+  CALL METHOD GR_EDITOR_SRC->GET_TEXT_AS_R3TABLE
+    IMPORTING
+      TABLE  = LT_LINE[]
+    EXCEPTIONS
+      OTHERS = 1.
+
+  LOOP AT LT_LINE.
+    LV_LINE_LEN = STRLEN( LT_LINE-LINE ).
+    IF LV_LINE_LEN = 255.
+      WRITE SY-TABIX TO LINE_STR.
+      CONCATENATE '입력 소스' LINE_STR
+                  '행이 255자 이상일 수 있습니다. 행 분할을 권장합니다.'
+             INTO LV_WARN_TEXT SEPARATED BY SPACE.
+      MESSAGE W001(00) WITH LV_WARN_TEXT.
+      EXIT.
+    ENDIF.
+  ENDLOOP.
+
+  CLEAR: LT_TEXTLINE, LT_TEXTLINE[].
+  LT_TEXTLINE-LINE = ' REPORT ztemp_program_001. '. APPEND LT_TEXTLINE.
+  LT_TEXTLINE-LINE = ' FORM main. '.  APPEND LT_TEXTLINE.
+  IF g_iTab = 'DEFINE@GUI'. "You can toggle, if needed. (LT_DATA Toggle-3)
+    LT_TEXTLINE-LINE = ' DATA: BEGIN OF lt_data OCCURS 0,'.
+    APPEND LT_TEXTLINE.
+    LOOP AT GT_TYPES.
+      CONCATENATE GT_TYPES-FIELDNAME GT_TYPES-OPERATION
+                  GT_TYPES-TYPENAME ','
+                  INTO LT_TEXTLINE-LINE
+                  SEPARATED BY ' '.
+      APPEND LT_TEXTLINE.
+    ENDLOOP.
+    LT_TEXTLINE-LINE = '       END OF lt_data.'. APPEND LT_TEXTLINE.
+  ENDIF.
+  LT_TEXTLINE-LINE = ''. APPEND LT_TEXTLINE.
+
+  LOOP AT LT_LINE.
+    LT_TEXTLINE-LINE = LT_LINE-LINE.
+    APPEND LT_TEXTLINE.
+  ENDLOOP.
+
+  LT_TEXTLINE-LINE = ' PERFORM set_data IN PROGRAM'.
+  CONCATENATE LT_TEXTLINE-LINE SY-CPROG
+         INTO LT_TEXTLINE-LINE SEPARATED BY ' '.
+  CONCATENATE LT_TEXTLINE-LINE ' TABLES lt_data. '
+         INTO LT_TEXTLINE-LINE.
+  APPEND LT_TEXTLINE.
+  LT_TEXTLINE-LINE = ' ENDFORM. '.  APPEND LT_TEXTLINE.
+
+  GENERATE SUBROUTINE POOL LT_TEXTLINE
+  NAME PROGRAM_NAME
+  MESSAGE SYNTAX_CHECK_MESSAGE
+  LINE LINE_NO.
+  IF SY-SUBRC NE 0.
+    LT_ERROR-LINE = 'ERROR MESSAGE'. APPEND LT_ERROR.
+    LT_ERROR-LINE = SYNTAX_CHECK_MESSAGE. APPEND LT_ERROR.
+    WRITE LINE_NO TO LINE_STR.
+    CONCATENATE 'ERROR IN LINE : ' LINE_STR INTO LT_ERROR-LINE.
+    APPEND LT_ERROR.
+
+    G_MODE = 'ERROR'.
+  ELSE.
+    CLEAR: LT_ERROR, LT_ERROR[].
+
+    DATA: E1    TYPE REF TO CX_SY_PROGRAM_NOT_FOUND,
+          E2    TYPE REF TO CX_SY_DYN_CALL_ILLEGAL_FORM,
+          E3    TYPE REF TO CX_SY_DYN_CALL_PARAM_MISSING,
+          E4    TYPE REF TO CX_SY_DYN_CALL_PARAM_NOT_FOUND,
+          E5    TYPE REF TO CX_SY_DYN_CALL_ILLEGAL_TYPE,
+          ETEXT TYPE STRING.
+    CLEAR: ETEXT.
+    TRY.
+        LV_START = SY-UZEIT.
+        PERFORM MAIN IN PROGRAM (PROGRAM_NAME).
+        LV_END = SY-UZEIT.
+      CATCH CX_SY_PROGRAM_NOT_FOUND INTO E1.
+        ETEXT = E1->GET_TEXT( ).
+      CATCH CX_SY_DYN_CALL_ILLEGAL_FORM INTO E2.
+        ETEXT = E1->GET_TEXT( ).
+      CATCH CX_SY_DYN_CALL_PARAM_MISSING INTO E3.
+        ETEXT = E1->GET_TEXT( ).
+      CATCH CX_SY_DYN_CALL_PARAM_NOT_FOUND INTO E4.
+        ETEXT = E1->GET_TEXT( ).
+      CATCH CX_SY_DYN_CALL_ILLEGAL_TYPE INTO E5.
+        ETEXT = E1->GET_TEXT( ).
+    ENDTRY.
+    IF ETEXT NE SPACE.
+      LT_ERROR-LINE = ETEXT.
+      APPEND LT_ERROR.
+      G_MODE = 'ERROR'.
+    ENDIF.
+  ENDIF.
+
+  IF G_MODE = 'ERROR'.
+    IF GR_EDITOR_OUT IS INITIAL.
+      PERFORM SET_EDITOR_OUT.
+    ENDIF.
+    CALL METHOD GR_EDITOR_OUT->SET_TEXT_AS_R3TABLE
+      EXPORTING
+        TABLE  = LT_ERROR[]
+      EXCEPTIONS
+        OTHERS = 1.
+  ENDIF.
+
+ENDFORM.                    " ZMMALV_F01 > execute
+*&---------------------------------------------------------------------*
+*&      Form  SET_Flags
+*&---------------------------------------------------------------------*
+FORM SET_FLAGS USING P_FLAG_NAME P_FLAG_VALUE.
+  IF P_FLAG_NAME = 'G_ITAB'. "Toggle 작용되도록 호출 필요 (LT_DATA Toggle-2)
+    g_iTab = P_FLAG_VALUE.
+  ENDIF.
+ENDFORM.                    " ZMMALV_F01 > SET_FLAGS
+*&---------------------------------------------------------------------*
+*&      Form  SET_NAV_POLICY
+*&---------------------------------------------------------------------*
+FORM SET_NAV_POLICY USING P_USE_HOTSPOT
+                          P_USE_DBLCLICK.
+
+  GV_NAV_USE_HOTSPOT = P_USE_HOTSPOT.
+  GV_NAV_USE_DBLCLICK = P_USE_DBLCLICK.
+
+  TRANSLATE GV_NAV_USE_HOTSPOT TO UPPER CASE.
+  TRANSLATE GV_NAV_USE_DBLCLICK TO UPPER CASE.
+
+  IF GV_NAV_USE_HOTSPOT <> 'X'.
+    CLEAR GV_NAV_USE_HOTSPOT.
+  ENDIF.
+
+  IF GV_NAV_USE_DBLCLICK <> 'X'.
+    CLEAR GV_NAV_USE_DBLCLICK.
+  ENDIF.
+ENDFORM.                    " ZMMALV_F01 > SET_NAV_POLICY
+*&---------------------------------------------------------------------*
+*&      Form  INIT_DEFAULT_HOTSPOT_ACTIONS
+*&---------------------------------------------------------------------*
+FORM INIT_DEFAULT_HOTSPOT_ACTIONS.
+  CLEAR GT_HOTSPOT_ACTIONS.
+
+  " Default mappings can be overridden in script area via REGISTER_HOTSPOT_ACTION.
+  PERFORM REGISTER_HOTSPOT_ACTION USING 'MATNR' 'MMPUR_MATERIAL_DISPLAY' 'WERKS' 'LGORT'.
+  PERFORM REGISTER_HOTSPOT_ACTION USING 'EBELN' 'ME_DISPLAY_PURCHASE_DOCUMENT' 'BSTYP' ''.
+  PERFORM REGISTER_HOTSPOT_ACTION USING 'AUFNR' 'CO03' '' ''.
+ENDFORM.                    " ZMMALV_F01 > INIT_DEFAULT_HOTSPOT_ACTIONS
+*&---------------------------------------------------------------------*
+*&      Form  REGISTER_HOTSPOT_ACTION
+*&---------------------------------------------------------------------*
+FORM REGISTER_HOTSPOT_ACTION USING P_FIELDNAME
+                                   P_ACTION_ID
+                                   P_REF1
+                                   P_REF2.
+
+  DATA: LS_ACTION TYPE TY_HOTSPOT_ACTION.
+
+  CLEAR LS_ACTION.
+  LS_ACTION-FIELDNAME = P_FIELDNAME.
+  LS_ACTION-ACTION_ID = P_ACTION_ID.
+  LS_ACTION-REF1 = P_REF1.
+  LS_ACTION-REF2 = P_REF2.
+
+  TRANSLATE LS_ACTION-FIELDNAME TO UPPER CASE.
+  TRANSLATE LS_ACTION-ACTION_ID TO UPPER CASE.
+  TRANSLATE LS_ACTION-REF1 TO UPPER CASE.
+  TRANSLATE LS_ACTION-REF2 TO UPPER CASE.
+
+  IF LS_ACTION-FIELDNAME IS INITIAL OR LS_ACTION-ACTION_ID IS INITIAL.
+    RETURN.
+  ENDIF.
+
+  DELETE GT_HOTSPOT_ACTIONS WHERE FIELDNAME = LS_ACTION-FIELDNAME.
+  APPEND LS_ACTION TO GT_HOTSPOT_ACTIONS.
+ENDFORM.                    " ZMMALV_F01 > REGISTER_HOTSPOT_ACTION
+*&---------------------------------------------------------------------*
+*&      Form  set_data
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_DATA TABLES PT_DATA.
+
+  PERFORM CREATE_ALV TABLES PT_DATA.
+
+ENDFORM.                    " ZMMALV_F01 > set_data
+*&---------------------------------------------------------------------*
+*&      Form  SET_SPLITTER
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM SET_SPLITTER .
+
+  CREATE OBJECT GR_CONTAINER
+    EXPORTING
+      REPID     = SY-REPID
+      DYNNR     = SY-DYNNR
+      SIDE      = GR_CONTAINER->DOCK_AT_LEFT
+      EXTENSION = 9999.
+
+  CREATE OBJECT GR_SPLITTER
+    EXPORTING
+      PARENT  = GR_CONTAINER
+      ROWS    = 1
+      COLUMNS = 2.
+
+  GR_LEFT_CONTAINER = GR_SPLITTER->GET_CONTAINER( ROW     = 1
+                                                  COLUMN  = 1 ).
+  GR_OUT_CONTAINER = GR_SPLITTER->GET_CONTAINER( ROW    = 1
+                                                 COLUMN = 2 ).
+
+  IF G_SRC_AREA_VISIBLE = 'X'.
+    GR_SPLITTER->SET_COLUMN_WIDTH( ID = 1 WIDTH = C_LEFT_WIDTH_ON ).
+    GR_SPLITTER->SET_COLUMN_WIDTH( ID = 2 WIDTH = C_RIGHT_WIDTH_ON ).
+  ELSE.
+    GR_SPLITTER->SET_COLUMN_WIDTH( ID = 1 WIDTH = C_LEFT_WIDTH_off ).
+    GR_SPLITTER->SET_COLUMN_WIDTH( ID = 2 WIDTH = C_RIGHT_WIDTH_OFF ).
+  ENDIF.
+
+  CREATE OBJECT GR_SPLITTER_LEFT
+    EXPORTING
+      PARENT  = GR_LEFT_CONTAINER
+      ROWS    = 2
+      COLUMNS = 1.
+
+  GR_TYPE_CONTAINER = GR_SPLITTER_LEFT->GET_CONTAINER( ROW    = 1
+                                                       COLUMN = 1 ).
+  GR_SRC_CONTAINER = GR_SPLITTER_LEFT->GET_CONTAINER( ROW     = 2
+                                                      COLUMN  = 1 ).
+
+  GR_SPLITTER_LEFT->SET_ROW_HEIGHT( ID = 1 HEIGHT = 0 ).
+  GR_SPLITTER_LEFT->SET_ROW_HEIGHT( ID = 2 HEIGHT = 100 ).
+
+ENDFORM.                    " ZMMALV_F01 > SET_SPLITTER
+*&---------------------------------------------------------------------*
+*&      Form  TOGGLE_SRC_AREA
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM TOGGLE_SRC_AREA.
+  IF GR_SPLITTER IS INITIAL.
+    RETURN.
+  ENDIF.
+
+  IF G_SRC_AREA_VISIBLE = 'X'.
+    G_SRC_AREA_VISIBLE = SPACE.
+    GR_SPLITTER->SET_COLUMN_WIDTH( ID = 1 WIDTH = C_LEFT_WIDTH_OFF ).
+    GR_SPLITTER->SET_COLUMN_WIDTH( ID = 2 WIDTH = C_RIGHT_WIDTH_OFF ).
+  ELSE.
+    G_SRC_AREA_VISIBLE = 'X'.
+    GR_SPLITTER->SET_COLUMN_WIDTH( ID = 1 WIDTH = C_LEFT_WIDTH_ON ).
+    GR_SPLITTER->SET_COLUMN_WIDTH( ID = 2 WIDTH = C_RIGHT_WIDTH_ON ).
+  ENDIF.
+
+  CALL METHOD CL_GUI_CFW=>FLUSH
+    EXCEPTIONS
+      CNTL_SYSTEM_ERROR = 1
+      CNTL_ERROR        = 2
+      OTHERS            = 3.
+ENDFORM.                    " ZMMALV_F01 > TOGGLE_SRC_AREA
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_SRC
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM SET_EDITOR_SRC .
+
+" DATA: BEGIN OF LT_LINE OCCURS 0,
+"         LINE(255) TYPE C, "고정폭인 255자를 넘어가면 잘리므로 주의할 것.
+"       END OF LT_LINE.
+  DATA: lt_line TYPE ty_lt_line. "2026-10-02, 위 정의 대신에 추가
+
+  CREATE OBJECT GR_EDITOR_SRC
+    EXPORTING
+      PARENT            = GR_SRC_CONTAINER
+      WORDWRAP_MODE     = CL_GUI_TEXTEDIT=>WORDWRAP_OFF.
+
+  CALL METHOD GR_EDITOR_SRC->SET_TOOLBAR_MODE
+    EXPORTING
+      TOOLBAR_MODE = CL_GUI_TEXTEDIT=>TRUE
+    EXCEPTIONS
+      OTHERS       = 1.
+
+  CLEAR: LT_LINE, LT_LINE[].
+
+" DEFINE apnd_src.
+"   LT_LINE-LINE = &1.
+"   APPEND LT_LINE.
+" END-OF-DEFINITION.
+
+* *** Start of Default Sample Script in script pane ***
+" apnd_src '*▣ ZMMALV 활용 단계 및 활용 가치'.
+" apnd_src '*  단계1. QAS/PRD 환경에서 확인 Needs 발생하여 ZMMALV 실행'.
+" apnd_src '*  단계2. 실행 후 좌측 창에서 ABAP Script 입력 후 실행 결과 검토'.
+" apnd_src '*  단계3. 검토 결과 Needs에 부합하면 (초기) Spec 반영 또는 Script 재활용'.
+" apnd_src '*      3.1 Script가 재활용성이 큰 경우 Set_Editor_Src에 반영, ZMMALV에 내장'.
+" apnd_src '*      3.2 가능하다면 Script를 압축하여 FORM이나 Class 형태로 압축'.
+" apnd_src ''.
+" LT_LINE-LINE = '** Start of Default Sample Script in this left pane(FORM SET_EDITOR_SRC) **'.
+" APPEND LT_LINE.
+  DATA(lt_initial_comment) = VALUE string_table(
+    ( `*▣ ZMMALV 활용 단계 및 활용 가치` )
+    ( `*  단계1. QAS/PRD 환경에서 확인 Needs 발생하여 ZMMALV 실행` )
+    ( `*  단계2. 실행 후 좌측 창에서 ABAP Script 입력 후 실행 결과 검토` )
+    ( `*  단계3. 검토 결과 Needs에 부합하면 (초기) Spec 반영 또는 Script 재활용` )
+    ( `*      3.1 Script가 재활용성이 큰 경우 Set_Editor_Src에 반영, ZMMALV에 내장` )
+    ( `*      3.2 가능하다면 Script를 압축하여 FORM이나 Class 형태로 압축` )
+    ( ` ` )
+  ).
+  PERFORM apnd_src_lines USING lt_initial_comment CHANGING lt_line.
+
+  CASE g_Script.
+    WHEN 'SMPL'.
+      PERFORM set_editor_src_SMPL CHANGING lt_line.
+    WHEN 'DD0T' OR 'DD1T'.
+      IF g_script = 'DD0T'.
+        PERFORM set_editor_src_DD0T CHANGING lt_line.
+      ELSE.
+        PERFORM set_editor_src_DD1T CHANGING lt_line.
+      ENDIF.
+      PERFORM set_editor_src_DD_COMMON CHANGING lt_line.
+    WHEN 'OLD1' OR 'OLD2'.
+      PERFORM set_editor_src_OLD1or2 CHANGING lt_line.
+    WHEN 'DCLN' OR 'DCLS'.
+      PERFORM set_editor_src_DCLNorS CHANGING lt_line.
+    WHEN OTHERS.
+      DATA(lt_when_others) = VALUE string_table(
+          ( `Error : CASE g_Script > When Others.` )
+          ( ` ∴ 적절한 예시 ABAP 소스 코드 제시 필요!` ) ).
+      PERFORM apnd_src_lines USING lt_when_others CHANGING lt_line.
+  ENDCASE.
+
+  DATA(lt_final_comment) = VALUE string_table(
+    ( `** End   of Default Sample Script in this left pane(FORM SET_EDITOR_SRC) **` ) ).
+  PERFORM apnd_src_lines USING lt_final_comment CHANGING lt_line.
+* *** End   of Default Sample Script in script pane ***
+
+  CALL METHOD GR_EDITOR_SRC->SET_TEXT_AS_R3TABLE
+    EXPORTING
+      TABLE  = LT_LINE[]
+    EXCEPTIONS
+      OTHERS = 1.
+
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC
+*&---------------------------------------------------------------------*
+*&      Form  APND_SRC_LINES
+*&---------------------------------------------------------------------*
+*       TEXT
+*----------------------------------------------------------------------*
+*  --->  it_src   TYPE string_table
+*  <-->  ct_line  TYPE ty_lt_line " LT_LINE과 동일 구조 테이블 타입
+*----------------------------------------------------------------------*
+FORM apnd_src_lines USING it_src     TYPE string_table
+                    CHANGING ct_line TYPE ty_lt_line.
+
+  LOOP AT it_src INTO DATA(lv_line).
+    APPEND VALUE #( LINE = lv_line ) TO ct_line.
+  ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > APND_SRC_LINES
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_SRC_0000
+*&---------------------------------------------------------------------*
+*       Template of Forms like 'SET_EDITOR_SRC_*'
+*----------------------------------------------------------------------*
+*  <-->  ct_line  TYPE ty_lt_line " LT_LINE과 동일 구조 테이블 타입
+*  --->  p1       N/A
+*  <---  p2       N/A
+*----------------------------------------------------------------------*
+FORM set_editor_src_0000 CHANGING ct_line TYPE ty_lt_line.
+
+  DATA(lt_src) = VALUE string_table(
+    ( `0000 : 적절한 문자열 입력.` )
+    ( `BackQuote Escape : `` 사용할 것!` )
+  ). "BackQuote로 감싸기때문에 홑따옴표(')를 ''게 할 필요는 없으나, 대신 BackQuote 쓸 경우 ``게 해야 함.
+
+  PERFORM APND_SRC_LINES USING lt_src CHANGING ct_line.
+  "LOOP AT lt_src INTO DATA(lv_line).
+  "  APPEND VALUE #( LINE = lv_line ) TO ct_line.
+  "ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC_0000 : Inline(묵시적) 선언 방식
+"FORM set_editor_src_ZZZZ CHANGING ct_line TYPE ty_lt_line.
+"
+"  DATA: lt_src  TYPE string_table,
+"        lv_line TYPE string.
+"
+"  lt_src = VALUE #( ( `...` ) ( `...` ) ).
+"
+"  PERFORM APND_SRC_LINES USING lt_src CHANGING ct_line.
+"  "LOOP AT lt_src INTO lv_line.
+"  "  ...
+"  "ENDLOOP.
+"
+"ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC_0000 : 기존 명시적 선언 방식
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_SRC_SMPL
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  <-->  ct_line  TYPE ty_lt_line " LT_LINE과 동일 구조 테이블 타입
+*----------------------------------------------------------------------*
+FORM set_editor_src_SMPL CHANGING ct_line TYPE ty_lt_line.
+
+  DATA(lt_src) = VALUE string_table(
+    ( `** New Simple Query Sample ... ***` )
+    ( `SELECT *             "Row 1, Cf. SELECT * ` )
+    ( `  FROM mara          "Row 2,     EXCEPT (mandt, laeda, aenam)` )
+    ( ` WHERE MTART = 'ROH' "Row 3   ☞ 7.58 이상 버전 적용 가능` )
+    ( `  INTO TABLE @DATA(LT_DATA) "INTO CORRESPONDING FIELDS OF TABLE @LT_DATA` )
+    ( ` UP TO 25 ROWS. "단, 정밀한 ALV Output Format 제어를 위해서는 위 구문 사용 필요함` )
+    ( `` )
+    ( `PERFORM set_nav_policy IN PROGRAM (sy-cprog) USING 'X' ''.` )
+    ( `PERFORM register_hotspot_action IN PROGRAM (sy-cprog)` )
+    ( `  USING 'MATNR' 'MMPUR_MATERIAL_DISPLAY' 'WERKS' 'LGORT'. "MM03` )
+  ).
+
+  PERFORM apnd_src_lines USING lt_src CHANGING ct_line.
+  "LOOP AT lt_src INTO DATA(lv_line).
+  "  APPEND VALUE #( line = lv_line ) TO ct_line.
+  "ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC_SMPL
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_SRC_DD0T
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  <-->  ct_line  TYPE ty_lt_line " LT_LINE과 동일 구조 테이블 타입
+*----------------------------------------------------------------------*
+FORM set_editor_src_DD0T CHANGING ct_line TYPE ty_lt_line.
+
+  DATA(lt_src) = VALUE string_table(
+    ( `DATA : lv_lang_KO TYPE SY-LANGU VALUE '3', ` )
+    ( `       lv_lang_EN TYPE SY-LANGU VALUE 'E'. ` )
+    ( ` ` )
+    ( `TYPES: BEGIN OF TY_DATA4ALV, ` )
+    ( `DataSrc    LIKE EKPO-BEDNR,` )
+    ( `Object     LIKE TADIR-Object,` )
+    ( `TabName    LIKE DD03L-TabName,` )
+    ( `T_Desc     LIKE DD02T-DDText,` )
+    ( `TabPos     LIKE DD03L-Position,` )
+    ( `FieldName  LIKE DD03L-FieldName,` )
+    ( `F_Desc     LIKE DD04T-DDText,` )
+    ( `AS4Local   LIKE DD03L-AS4Local,` )
+    ( `AS4Vers    LIKE DD03L-AS4Vers,` )
+    ( `DevClass   LIKE TADIR-DevClass,` )
+    ( `KeyFlag    LIKE DD03L-KeyFlag,` )
+    ( `Mandatory  LIKE DD03L-Mandatory,` )
+    ( `NotNull    LIKE DD03L-NotNull,` )
+    ( `DataType   LIKE DD03L-DataType,` )
+    ( `DomName    LIKE DD03L-DomName,` )
+    ( `RollName   LIKE DD03L-RollName,` )
+    ( `Leng       LIKE DD03L-Leng,` )
+    ( `Decimals   LIKE DD03L-Decimals,` )
+    ( `RefTable   LIKE DD03L-RefTable,` )
+    ( `RefField   LIKE DD03L-RefField,` )
+    ( `frkart     LIKE DD08L-frkart,` )
+    ( `clasfield  LIKE DD08L-clasfield,` )
+    ( `clasvalue  LIKE DD08L-clasvalue,` )
+    ( `CDLeft     LIKE DD08L-cardleft,` )
+    ( `CDRight    LIKE DD08L-Card,` )
+    ( `CD_Desc    LIKE EKPO-BEDNR,` )
+    ( `noinherit  LIKE DD08L-noinherit,` )
+    ( `checkflag  LIKE DD08L-checkflag,` )
+    ( `arbgb      LIKE DD08L-arbgb,` )
+    ( `msgnr      LIKE DD08L-msgnr,` )
+    ( `HEADLEN    LIKE DD04L-HEADLEN,` )
+    ( `REPTEXT    LIKE DD04T-RepText,` )
+    ( `REPTEXT_KO LIKE DD04T-RepText,` )
+    ( `SCRLEN1    LIKE DD04L-SCRLEN1,` )
+    ( `SCRTEXT_S  LIKE DD04T-SCRTEXT_S,` )
+    ( `SCRTEXT_S_KO LIKE DD04T-SCRTEXT_S,` )
+    ( `SCRLEN2    LIKE DD04L-SCRLEN2,` )
+    ( `SCRTEXT_M  LIKE DD04T-SCRTEXT_M,` )
+    ( `SCRTEXT_M_KO LIKE DD04T-SCRTEXT_M,` )
+    ( `SCRLEN3    LIKE DD04L-SCRLEN3,` )
+    ( `SCRTEXT_L  LIKE DD04T-SCRTEXT_L,` )
+    ( `SCRTEXT_L_KO LIKE DD04T-SCRTEXT_L,` )
+    ( `END OF TY_DATA4ALV.` )
+    ( `DATA: LT_DATA TYPE TABLE OF TY_DATA4ALV.` )
+    ( ` ` )
+    ( `TRY. "* ===== START OF TRY ===== * ` )
+    ( `WITH "* ----- START OF CTE ----- *` )
+    ( `  +UTAB AS ( ` )
+    ( `     SELECT 'DD03L' as DataSrc, TADIR~OBJECT, TADIR~DevClass` )
+    ( `          , TnV~TabName,   d2t~ddlanguage, D2T~DDText as T_Desc` )
+    ( `          , TnV~Position,  TnV~FieldName,  D4T~DDText as F_Desc` )
+    ( `          , TnV~AS4Local,  TnV~AS4Vers ` )
+    ( `          , TnV~KeyFlag,   TnV~mandatory,  TnV~NotNull ` )
+    ( `          , TnV~DomName, TnV~RollName, TnV~DataType, TnV~Leng, TnV~Decimals ` )
+    ( `          , TnV~RefTable,  TnV~RefField ` )
+    ( `          , D4L~SCRLEN1,   D4L~SCRLEN2,    D4L~SCRLEN3,   D4L~HEADLEN ` )
+    ( `          , D4T~SCRTEXT_S, D4T~SCRTEXT_M,  D4T~SCRTEXT_L, D4T~REPTEXT ` )
+    ( `       FROM TADIR` )
+    ( `      INNER JOIN DD03L as TnV "TADIR~OBJECT : 'TABL', 'VIEW' ` )
+    ( `         ON TADIR~Obj_Name = TnV~TabName` )
+    ( `       LEFT OUTER JOIN DD02T as D2T ` )
+    ( `         ON TnV~tabname = d2t~tabname    and ` )
+    ( `            d2t~ddlanguage = @lv_lang_EN and ` )
+    ( `            TnV~as4local = d2t~as4local  and ` )
+    ( `            TnV~as4vers  = d2t~as4vers   ` )
+    ( `       LEFT OUTER JOIN DD04L as D4L ` )
+    ( `         ON TnV~RollName = D4L~RollName and ` )
+    ( `            TnV~AS4Local = D4L~AS4Local and ` )
+    ( `            TnV~AS4Vers  = D4L~AS4Vers ` )
+    ( `       LEFT OUTER JOIN DD04T as D4T ` )
+    ( `         ON D4L~RollName = D4T~RollName and ` )
+    ( `            d2t~ddlanguage = D4T~DDLanguage and ` )
+    ( `            D4L~AS4Local = D4T~AS4Local and ` )
+    ( `            D4L~AS4Vers  = D4T~AS4Vers ` )
+    ( `      WHERE tadir~pgmid   = 'R3TR' ` )
+    ( `        AND TADIR~OBJECT  IN ( 'TABL', 'VIEW' ) ` )
+    ( `     UNION ` )
+    ( `     SELECT 'DDFTX' as DataSrc, TADIR~OBJECT, TADIR~DevClass` )
+    ( `          , DD~TabName,   DD~DDLANGUAGE, DD~TabName as T_Desc` )
+    ( `          , DD~Position,  DD~FieldName,  DD~FIELDTEXT as F_Desc ` )
+    ( `          , D4L~AS4Local, D4L~AS4Vers ` )
+    ( `          , '?' as KeyFlag, '?' as Mandatory, '?' as NotNull ` )
+    ( `          , DD~DomName, DD~RollName, D4L~DataType, D4L~Leng, D4L~Decimals ` )
+    ( `          , '?' as Reftable, '?' as RefField ` )
+    ( `          , DD~SCRLEN1, DD~SCRLEN2, DD~SCRLEN3, DD~HEADLEN ` )
+    ( `          , DD~SCRTEXT_S, DD~SCRTEXT_M, DD~SCRTEXT_L, DD~REPTEXT  ` )
+    ( `       FROM TADIR` )
+    ( `      INNER JOIN DDFTX AS DD ` )
+    ( `         ON TADIR~Obj_Name = DD~TabName` )
+    ( `       LEFT OUTER JOIN DD04L as D4L ` )
+    ( `         ON DD~RollName = D4L~DomName and ` )
+    ( `                          D4L~AS4Local = 'A' and ` )
+    ( `                          D4L~AS4Vers  = '0000' ` )
+    ( `      WHERE tadir~pgmid   = 'R3TR' ` )
+    ( `        AND TADIR~OBJECT  = 'DDLS' ` )
+    ( `        AND DD~DDLANGUAGE = @lv_lang_EN ` )
+    ( `    ) "* ----- END   OF CTE ----- *` )
+    ( `SELECT` )
+    ( `  FROM +UTab as Base ` )
+    ( `  LEFT OUTER JOIN DD04T as DRKO ` )
+    ( `    ON Base~RollName = DRKO~RollName and ` )
+    ( `                       DRKO~DDLanguage = @lv_lang_KO and ` )
+    ( `       BASE~AS4Local = DRKO~AS4Local and ` )
+    ( `       BASE~AS4Vers  = DRKO~AS4Vers ` )
+    ( `  LEFT OUTER JOIN dd08l as R ` )
+    ( `    on Base~tabname   = R~tabname   and ` )
+    ( `       Base~fieldname = R~fieldname and ` )
+    ( `       Base~as4local  = R~as4local  and ` )
+    ( `       Base~as4vers   = R~as4vers ` )
+    ( ` ` )
+    ( `FIELDS Base~DataSrc,   BASE~OBJECT,  Base~TabName,   Base~T_Desc` )
+    ( `     , Base~Position as TabPos,      Base~FieldName, Base~F_Desc` )
+    ( `     , Base~AS4Local,  Base~AS4Vers, BASE~devclass ` )
+    ( `     , Base~keyflag,   Base~mandatory, Base~notnull,   Base~datatype ` )
+    ( `     , Base~domname,   Base~rollname,  Base~leng,      Base~decimals ` )
+    ( `     , Base~reftable,  Base~reffield,  R~frkart, R~clasfield, R~clasvalue ` )
+    ( ` ` )
+    ( `"-- CDLeft : Left side of the cardinality of a foreign key dependency` )
+    ( `"--   1=필수(Entry in check field must exist), C=가능(~can exist) ` )
+    ( `     , R~cardleft as CDLeft ` )
+    ( ` ` )
+    ( `"-- CDRight: Right side of cardinality of a foreign key relationship` )
+    ( `"--   종속 레코드 수 C≤1≤N & CN:1=1, N=적어도1, C=많아야1, CN=보유` )
+    ( `     , R~card     as CDRight ` )
+    ( `"-- Cardinality.Right:` )
+    ( `"--   1 = Exactly ` )
+    ( `"--   C = maximum of` )
+    ( `"--  CN = Each check table record has any number of dependent records ` )
+    ( `"--   N = Each record in check table has at least" one dependent record ` )
+    ( ` ` )
+    ( `"-- CD_Desc: 우측의 표현을 CDS Entity에서 Association [..] 부분에 적용` )
+    ( `"    , @EndUserText.label: 'Cardinality 설명' ` )
+    ( `     , case when ( R~cardleft = 'C' or R~cardleft = '1' ) ` )
+    ( `         then ` )
+    ( `           concat( ` )
+    ( `             concat( ` )
+    ( `               case R~cardleft ` )
+    ( `                 when 'C' then '0..1' "/* ①  */ ` )
+    ( `                 when '1' then '1..1' "/* 1   */ ` )
+    ( `                 else '?' ` )
+    ( `               end, ` )
+    ( `             ':' ), ` )
+    ( `             case R~card ` )
+    ( `               when 'C'  then '0..1'  "/* ①  */ ` )
+    ( `               when '1'  then '1..1'  "/* 1   */ ` )
+    ( `               when 'N'  then '1..*'  "/* 1+α */ ` )
+    ( `               when 'CN' then '0..*'  "/* *   */ ` )
+    ( `               else '?' ` )
+    ( `             end ) ` )
+    ( `         else '?' ` )
+    ( `       end as CD_Desc ` )
+    ( `     , R~noinherit,    R~checkflag,    R~arbgb,       R~msgnr ` )
+    ( ` ` )
+    ( `     , Base~HEADLEN,   Base~REPTEXT,   DRKO~REPTEXT   as REPTEXT_KO ` )
+    ( `     , Base~SCRLEN1,   Base~SCRTEXT_S, DRKO~SCRTEXT_S as SCRTEXT_S_KO ` )
+    ( `     , Base~SCRLEN2,   Base~SCRTEXT_M, DRKO~SCRTEXT_M as SCRTEXT_M_KO ` )
+    ( `     , Base~SCRLEN3,   Base~SCRTEXT_L, DRKO~SCRTEXT_L as SCRTEXT_L_KO ` )
+    ( ` ` )
+    ( ` WHERE Base~TabName IN ( 'EIPA', 'ENT5100', 'ZMMVCDSTABFLD' ) ` )
+    ( ` ORDER BY Base~TabName, Base~Position ` )
+    ( `  INTO CORRESPONDING FIELDS OF TABLE @LT_DATA "INTO TABLE @DATA(LT_DATA)` )
+    ( ` UP TO 10000 ROWS. "END OF SQL Script` )
+  ).
+
+  PERFORM apnd_src_lines USING lt_src CHANGING ct_line.
+  "LOOP AT lt_src INTO DATA(lv_line).
+  "  APPEND VALUE #( line = lv_line ) TO ct_line.
+  "ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC_DD0T
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_SRC_DD1T
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  <-->  ct_line  TYPE ty_lt_line " LT_LINE과 동일 구조 테이블 타입
+*----------------------------------------------------------------------*
+FORM set_editor_src_DD1T CHANGING ct_line TYPE ty_lt_line.
+
+  DATA(lt_src) = VALUE string_table(
+    ( `** 1. 동적 선택(검색) 조건 설정` )
+    ( `DATA: lv_selid    TYPE rsdynsel-selid,` )
+    ( `      lv_DS_Xed   TYPE abap_bool,` )
+    ( `      lt_tables   TYPE TABLE OF rsdstabs,` )
+    ( `      lt_fields   TYPE TABLE OF rsdsfields,` )
+    ( `      lt_init_rng TYPE rsds_trange,` )
+    ( `      ls_init_row LIKE LINE OF lt_init_rng,` )
+    ( `      lt_wh       TYPE rsds_twhere,` )
+    ( `      ls_wh_empty LIKE LINE OF lt_wh.` )
+    ( ` ` )
+    ( `FIELD-SYMBOLS: <cond_main> LIKE LINE OF lt_wh.` )
+    ( ` ` )
+    ( `** 1.1 검색 조건 동적 선택을 위한 테이블 등록` )
+    ( `lt_tables = VALUE #( ( prim_tab = 'ZMMVCDSTABFLD' ) ).` )
+    ( ` ` )
+    ( `** 1.2 동적 선택용 팝업에서 기본 표시되는 선택 조건 필드` )
+    ( `lt_fields = VALUE #(` )
+    ( `  ( tablename = 'ZMMVCDSTABFLD'  fieldname = 'TABNAME' )` )
+    ( `  ( tablename = 'ZMMVCDSTABFLD'  fieldname = 'TABDESC' )` )
+    ( `  ( tablename = 'ZMMVCDSTABFLD'  fieldname = 'FIELDNAME' )` )
+    ( `  ( tablename = 'ZMMVCDSTABFLD'  fieldname = 'DDTEXT' )` )
+    ( `  ( tablename = 'ZMMVCDSTABFLD'  fieldname = 'DDTEXTE' ) ).` )
+    ( ` ` )
+    ( `** 1.3 기본값 설정` )
+    ( `DEFINE add_rng_cond.` )
+    ( `    PERFORM add_rng_cond IN PROGRAM (sy-cprog)` )
+    ( `        USING &1 &2 &3 &4 &5 &6 "FORM  사용 예시` )
+    ( `        CHANGING lt_init_rng.` )
+    ( `END-OF-DEFINITION.` )
+    ( ` ` )
+    ( `add_rng_cond 'ZMMVCDSTABFLD' 'TABNAME' 'I' 'CP' 'EK+O' ''` )
+    ( `add_rng_cond 'ZMMVCDSTABFLD' 'TABNAME' 'E' 'EQ' 'EKBO' ''` )
+    ( `add_rng_cond 'ZMMVCDSTABFLD' 'TABNAME' 'I' 'EQ' 'EBAN' ''` )
+    ( `add_rng_cond 'ZMMVCDSTABFLD' 'TABNAME' 'I' 'BT' 'EBAZ' 'EBBZ` )
+    ( ` ` )
+    ( `** 1.4 동적 선택 초기화, 팝업(다이얼로그) 표시, 조건 입력 받기` )
+    ( `PERFORM set_ready_free_selections IN PROGRAM (sy-cprog)` )
+    ( `  USING lt_tables` )
+    ( `        lt_fields` )
+    ( `        '동적 선택 [ CDS Entity: ZMMVCDSTABFLD ]'` )
+    ( `        lt_init_rng` )
+    ( `  CHANGING lv_selid lt_wh lv_DS_Xed.` )
+    ( ` ` )
+    ( `IF lv_DS_Xed = abap_true.` )
+    ( `" MESSAGE '동적 선택 오류: 조회 실행 안 함!' TYPE 'I` )
+    ( `  RETURN.` )
+    ( `ENDIF.` )
+    ( ` ` )
+    ( `** 1.5 각 테이블 WHERE 조건 확보 (없으면 빈 항목 → 전체 조회)` )
+    ( `DEFINE make_cond.` )
+    ( `  CLEAR ls_wh_empty.` )
+    ( `  ASSIGN lt_wh[ tablename = &1 ] TO &2.` )
+    ( `  IF sy-subrc <> 0.` )
+    ( `    ls_wh_empty-tablename = &1.` )
+    ( `    APPEND ls_wh_empty TO lt_wh.` )
+    ( `    ASSIGN lt_wh[ tablename = &1 ] TO &2.` )
+    ( `  ENDIF.` )
+    ( `END-OF-DEFINITION.` )
+    ( ` ` )
+    ( `make_cond 'ZMMVCDSTABFLD' <cond_main>. "Table 변경된 경우 반드시 변경!` )
+    ( ` ` )
+    ( `** 2. Query ` )
+    ( `TRY. "* ===== START OF TRY ===== *` )
+    ( `  SELECT * ` )
+    ( `    FROM ZMMVCDSTABFLD ` )
+    ( `   WHERE (<cond_main>-where_tab)` )
+    ( `    INTO TABLE @DATA(LT_DATA)` )
+    ( `   UP TO 10000 ROWS.` )
+  ).
+
+  PERFORM apnd_src_lines USING lt_src CHANGING ct_line.
+  "LOOP AT lt_src INTO DATA(lv_line).
+  "  APPEND VALUE #( line = lv_line ) TO ct_line.
+  "ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC_DD1T
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_SRC_DD_COMMON
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  <-->  ct_line  TYPE ty_lt_line " LT_LINE과 동일 구조 테이블 타입
+*----------------------------------------------------------------------*
+FORM set_editor_src_DD_COMMON CHANGING ct_line TYPE ty_lt_line.
+
+  DATA(lt_src) = VALUE string_table(
+    ( `CATCH cx_sy_dynamic_osql_error INTO DATA(lx_err).` )
+    ( `  MESSAGE lx_err->get_text( ) TYPE 'E'.` )
+    ( `ENDTRY.  "*** ===== END   OF TRY ===== *** ` )
+    ( ` ` )
+    ( `SORT LT_DATA BY TabName TabPos.` )
+    ( ` ` )
+    ( `** 참고 : CDS Entity ZMMVCDSTabFld` )
+    ( `"@AbapCatalog.viewEnhancementCategory: [#NONE]` )
+    ( `"@AbapCatalog.dataMaintenance:#(ALLOWED)` )
+    ( `"@AccessControl.authorizationCheck: #NOT_REQUIRED` )
+    ( `"@EndUserText.label: 'DD03L Table Fields Information' ` )
+    ( `"@Metadata.ignorePropagatedAnnotations: true` )
+    ( `"@ObjectModel.usageType:{` )
+    ( `"    serviceQuality: #X,` )
+    ( `"    sizeCategory: #S,` )
+    ( `"    dataClass: #MIXED` )
+    ( `"}` )
+    ( `"// DD03L, I_GHOTABLEFIELDS, DD08L` )
+    ( `"define view entity ZMMVCDSTABFLD ` )
+    ( `"    as select ` )
+    ( `"         from dd03l as Base // 문제점 : DD03L에는 CDS Entity 없음` )
+    ( `"// 방안 : CL_ABAP_STRUCTDESCR > DDIF_FIELDINFO_GET > DD_GET_NAMETAB` )
+    ( `"// CL_ABAP_STRUCTDESCR=>GET_DDIC_FIELD_LIST, FM DDIF_FIELDINFO_GET` )
+    ( `"// 또는 이 FM이 호출하는 FM DD_GET_NAMETAB의 DDFTX 사용도 검토해 볼 만함` )
+    ( `"        inner join tadir` )
+    ( `"           on tadir.pgmid  = 'R3TR' and ` )
+    ( `"//Original:   tadir.object = 'TABL' and // DDIC(Table/View) branch` )
+    ( `"            ( tadir.object = 'TABL' or  ` )
+    ( `"              tadir.object = 'DDLS' or  // DDLS: 데이터 정의 언어 소스` )
+    ( `"              tadir.object = 'VIEW' ) and // DDIC(Table/View) branch` )
+    ( `"              Base.tabname = tadir.obj_name` )
+    ( `"        inner join tdevc` )
+    ( `"           on tadir.devclass = tdevc.devclass` )
+    ( `"         left outer join df14l // CBO Table에는 입력 없는 경우 존재 ` )
+    ( `"           on tdevc.component = df14l.fctr_id and ` )
+    ( `"              Base.as4local   = df14l.as4local    ` )
+    ( `"         left outer join dd02l // Table만 연결한다면, Inner Join도 무방` )
+    ( `"           on Base.tabname = dd02l.tabname   and ` )
+    ( `"              Base.as4local = dd02l.as4local and ` )
+    ( `"              Base.as4vers = dd02l.as4vers       ` )
+    ( `"         left outer join dd02t` )
+    ( `"           on Base.tabname = dd02t.tabname   and ` )
+    ( `"              dd02t.ddlanguage = $session.system_language and ` )
+    ( `"              Base.as4local = dd02t.as4local and ` )
+    ( `"              Base.as4vers  = dd02t.as4vers      ` )
+    ( `"         left outer join dd04t as t3` )
+    ( `"           on Base.rollname = t3.rollname and ` )
+    ( `"              t3.ddlanguage = '3'       and ` )
+    ( `"              Base.as4local = t3.as4local and ` )
+    ( `"              Base.as4vers  = t3.as4vers  ` )
+    ( `"         left outer join dd04t as TE` )
+    ( `"           on Base.rollname = TE.rollname and ` )
+    ( `"              TE.ddlanguage = 'E'       and ` )
+    ( `"              Base.as4local = TE.as4local and ` )
+    ( `"              Base.as4vers  = TE.as4vers  ` )
+    ( `"         left outer join dd08l as R` )
+    ( `"           on Base.tabname   = R.tabname   and ` )
+    ( `"              Base.fieldname = R.fieldname and ` )
+    ( `"              Base.as4local  = R.as4local  and ` )
+    ( `"              Base.as4vers   = R.as4vers   ` )
+    ( `"{` )
+    ( `"       key tadir.object` )
+    ( `"     , key Base.tabname` )
+    ( `"     , key Base.position as TabPos` )
+    ( `"     , key Base.fieldname` )
+    ( `"     , key Base.as4local` )
+    ( `"     , key Base.as4vers` )
+    ( `"     , tadir.devclass` )
+    ( `"     , df14l.ps_posid` )
+    ( `"     , dd02l.tabclass` )
+    ( `"     , dd02t.ddtext as TabDesc // Table 내역, Table 명` )
+    ( `"     , Base.keyflag` )
+    ( `"     , Base.mandatory` )
+    ( `"     , Base.notnull` )
+    ( `"     , Base.datatype` )
+    ( `"     , Base.leng` )
+    ( `"     , Base.decimals` )
+    ( `"     , Base.domname` )
+    ( `"     , Base.rollname` )
+    ( `"     , t3.ddtext` )
+    ( `"     , TE.ddtext as ddtexte` )
+    ( `"     , Base.reftable` )
+    ( `"     , Base.reffield` )
+    ( `"     , R.frkart` )
+    ( `"     , R.clasfield` )
+    ( `"     , R.clasvalue` )
+    ( `"-- CDLeft : Left side of the cardinality of a foreign key dependency` )
+    ( `"--   1=필수(Entry in check field must exist), C=가능(~can exist)` )
+    ( `"     , R.cardleft as CDLeft` )
+    ( `" ` )
+    ( `"-- CDRight: Right side of cardinality of a foreign key relationship` )
+    ( `"--   종속 레코드 수 C≤1≤N & CN:1=1,N=적어도1,C=많아야1,CN=보유` )
+    ( `"     , R.card     as CDRight ` )
+    ( `"-- Cardinality.Right: ` )
+    ( `"--   1 = Exactly` )
+    ( `"--   C = maximum of` )
+    ( `"--  CN = Each check table record has any number of dependent records` )
+    ( `"--   N = Each record in check table has "at least" one dependent record` )
+    ( `" ` )
+    ( `"-- CD_Desc: 우측의 표현을 CDS Entity에서 Association [..] 부분에 적용` )
+    ( `"     , @EndUserText.label: 'Cardinality 설명' ` )
+    ( `"       case when ( R.cardleft = 'C' or R.cardleft = '1' )` )
+    ( `"         then ` )
+    ( `"           concat( ` )
+    ( `"             concat( ` )
+    ( `"               case R.cardleft ` )
+    ( `"                 when 'C' then '0..1' /* ①  */ ` )
+    ( `"                 when '1' then '1..1' /* 1   */ ` )
+    ( `"                 else '?' ` )
+    ( `"               end, ` )
+    ( `"             ':'), ` )
+    ( `"             case R.card ` )
+    ( `"               when 'C'  then '0..1'  /* ①  */ ` )
+    ( `"               when '1'  then '1..1'  /* 1   */ ` )
+    ( `"               when 'N'  then '1..*'  /* 1+α */ ` )
+    ( `"               when 'CN' then '0..*'  /* *   */ ` )
+    ( `"               else '?'  ` )
+    ( `"             end )  ` )
+    ( `"         else ''  ` )
+    ( `"       end as CD_Desc ` )
+    ( `"     , R.noinherit` )
+    ( `"     , R.checkflag` )
+    ( `"     , R.arbgb ` )
+    ( `"     , R.msgnr ` )
+    ( `"     , cast(   ` )
+    ( `"         cast( ` )
+    ( `"           concat(   ` )
+    ( `"             concat( ` )
+    ( `"               concat(Base.fieldname, Base.domname), ` )
+    ( `"               Base.rollname), ` )
+    ( `"             substring(Base.leng,3,4) ` )
+    ( `"           ) as abap.char(255)        ` )
+    ( `"         ) as cdesk_srv_search_value preserving type ` )
+    ( `"       ) as sstr ` )
+    ( `"     , t3.reptext ` )
+    ( `"     , TE.reptext as reptexte ` )
+    ( `"     , t3.scrtext_s  ` )
+    ( `"     , t3.scrtext_m  ` )
+    ( `"     , t3.scrtext_l  ` )
+    ( `"     , TE.scrtext_s as scrtext_se` )
+    ( `"     , TE.scrtext_m as scrtext_me` )
+    ( `"     , TE.scrtext_l as scrtext_le` )
+    ( `"}` )
+  ).
+
+  PERFORM apnd_src_lines USING lt_src CHANGING ct_line.
+  "LOOP AT lt_src INTO DATA(lv_line).
+  "  APPEND VALUE #( LINE = lv_line ) TO ct_line.
+  "ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC_DD_COMMON
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_SRC_OLD1or2
+*&---------------------------------------------------------------------*
+*       Sample Script for 'OLD1' or 'OLD2'
+*----------------------------------------------------------------------*
+*  <-->  ct_line  TYPE ty_lt_line " LT_LINE과 동일 구조 테이블 타입
+*----------------------------------------------------------------------*
+FORM set_editor_src_OLD1or2 CHANGING ct_line TYPE ty_lt_line.
+
+  DATA: lt_src TYPE string_table.
+
+  IF g_itab = 'VIA_SCRIPT'.
+    lt_src = VALUE string_table(
+      ( `** Old Method-2 : Please Delete One of DATA Sample **` )
+      ( `** DATA Definition Sample Script (Old Method 2.1) **` )
+      ( `"DATA: LT_DATA TYPE STANDARD TABLE OF MARA,` )
+      ( `"      WA LIKE LINE OF LT_DATA.` )
+      ( `` )
+      ( `** DATA Definition Sample Script (Old Method 2.2) **` )
+      ( `DATA: BEGIN OF lt_data OCCURS 0,` )
+      ( `      MATNR LIKE MARA-MATNR,` )
+      ( `      WERKS LIKE MARC-WERKS,` )
+      ( `      BWTAR LIKE MBEW-BWTAR,` )
+      ( `      MAKTX LIKE MAKT-MAKTX,` )
+      ( `      MTART LIKE MARA-MTART,` )
+      ( `      MATKL LIKE MARA-MATKL,` )
+      ( `      MEINS LIKE MARA-MEINS,` )
+      ( `      EKGRP LIKE MARC-EKGRP,` )
+      ( `      LGFSB LIKE MARC-LGFSB,` )
+      ( `      BESKZ LIKE MARC-BESKZ,` )
+      ( `      SOBSL LIKE MARC-SOBSL,` )
+      ( `      DISPO LIKE MARC-DISPO,` )
+      ( `      DISMM LIKE MARC-DISMM,` )
+      ( `      DISLS LIKE MARC-DISLS,` )
+      ( `      MAABC LIKE MARC-MAABC,` )
+      ( `      BKLAS LIKE MBEW-BKLAS,` )
+      ( `      VPRSV LIKE MBEW-VPRSV,` )
+      ( `      VERPR LIKE MBEW-VERPR,` )
+      ( `      STPRS LIKE MBEW-STPRS,` )
+      ( `      PEINH LIKE MBEW-PEINH,` )
+      ( `      ERNAM LIKE MARA-ERNAM,` )
+      ( `      ERSDA LIKE MARA-ERSDA,` )
+      ( `      AENAM LIKE MARA-AENAM,` )
+      ( `      LAEDA LIKE MARA-LAEDA,` )
+      ( `END OF lt_data.` )
+      ( `` )
+      ( `** Old Method-2 : 숨겨진 좌상 영역에서 ALV Layout 지정 **` )
+    ).
+  ELSE.
+    lt_src = VALUE string_table(
+      ( `** Old Method-1 : 숨겨진 좌상 영역에서 ALV Layout 지정 **` )
+    ).
+  ENDIF.
+
+  PERFORM apnd_src_lines USING lt_src CHANGING ct_line.
+  "LOOP AT lt_src INTO DATA(lv_line).
+  "  APPEND VALUE #( LINE = lv_line ) TO ct_line.
+  "ENDLOOP.
+
+  " 공통 SELECT 블록
+  DATA(lt_common) = VALUE string_table(
+    ( `SELECT MARA~MATNR` )
+    ( `     , MARC~WERKS` )
+    ( `     , MBEW~BWTAR` )
+    ( `     , MAKT~MAKTX` )
+    ( `     , MARA~MTART` )
+    ( `     , MARA~MATKL` )
+    ( `     , MARA~MEINS` )
+    ( `     , MARC~EKGRP` )
+    ( `     , MARC~LGFSB` )
+    ( `     , MARC~BESKZ` )
+    ( `     , MARC~SOBSL` )
+    ( `     , MARC~DISPO` )
+    ( `     , MARC~DISMM` )
+    ( `     , MARC~DISLS` )
+    ( `     , MARC~MAABC` )
+    ( `     , MBEW~BKLAS` )
+    ( `     , MBEW~VPRSV` )
+    ( `     , MBEW~VERPR` )
+    ( `     , MBEW~STPRS` )
+    ( `     , MBEW~PEINH` )
+    ( `     , MARA~ERNAM` )
+    ( `     , MARA~ERSDA` )
+    ( `     , MARA~AENAM` )
+    ( `     , MARA~LAEDA` )
+    ( `  FROM MARA` )
+    ( `  LEFT OUTER JOIN MARC` )
+    ( `    ON MARA~MATNR = MARC~MATNR` )
+    ( `  LEFT OUTER JOIN MBEW` )
+    ( `    ON MARC~MATNR = MBEW~MATNR AND` )
+    ( `       MARC~WERKS = MBEW~BWKEY` )
+    ( `  LEFT OUTER JOIN MAKT` )
+    ( `    ON MARA~MATNR = MAKT~MATNR AND MAKT~SPRAS = @SY-LANGU` )
+    ( ` WHERE MARA~MTART = 'ROH' ` )
+    ( `  INTO CORRESPONDING FIELDS OF TABLE @LT_DATA "☞ LT_DATA Toggle 처리 필요` )
+    ( ` UP TO 100 ROWS.` )
+    ( `` )
+    ( `PERFORM set_nav_policy IN PROGRAM (sy-cprog) USING 'X' ''.` )
+    ( `PERFORM register_hotspot_action IN PROGRAM (sy-cprog)` )
+    ( `  USING 'MATNR' 'MMPUR_MATERIAL_DISPLAY' 'WERKS' 'LGORT'. "MM03` )
+    ( `PERFORM register_hotspot_action IN PROGRAM (sy-cprog) ` )
+    ( `  USING 'LGFSB' 'MMPUR_INVENTORY_DISPLAY' 'MATNR' 'WERKS'. "MMBE` )
+  ).
+
+  PERFORM apnd_src_lines USING lt_common CHANGING ct_line.
+  "LOOP AT lt_common INTO lv_line.
+  "  APPEND VALUE #( LINE = lv_line ) TO ct_line.
+  "ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC_OLD1or2
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_SRC_DCLN
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  <-->  ct_line  TYPE ty_lt_line " LT_LINE과 동일 구조 테이블 타입
+*----------------------------------------------------------------------*
+FORM set_editor_src_DCLNorS CHANGING ct_line TYPE ty_lt_line.
+
+  DATA(lt_a) = VALUE string_table(
+    ( `** ****************************************************************** **` )
+    ( `** 시작 : 동적 선택 조건 설정 : cond_xxxx, table, 기본 필드 외 변경 불필요  **` )
+    ( `** ================================================================== **` )
+    ( `DATA: lv_selid    TYPE rsdynsel-selid,` )
+    ( `      lv_DS_Xed   TYPE abap_bool,` )
+    ( `      lt_tables   TYPE TABLE OF rsdstabs,` )
+    ( `      lt_fields   TYPE TABLE OF rsdsfields,` )
+    ( `      lt_init_rng TYPE rsds_trange,` )
+    ( `      ls_init_row LIKE LINE OF lt_init_rng,` )
+    ( `      ls_frange   LIKE LINE OF ls_init_row-frange_t,` )
+    ( `      ls_selopt   LIKE LINE OF ls_frange-selopt_t,` )
+    ( `      lt_wh       TYPE rsds_twhere,` )
+    ( `      ls_wh_empty LIKE LINE OF lt_wh,` )
+    ( `      lv_tabix_init TYPE sy-tabix,` )
+    ( `      lv_tabix_frg  TYPE sy-tabix.` )
+    ( `` )
+    ( `FIELD-SYMBOLS: <cond_main> LIKE LINE OF lt_wh,` )
+    ( `               <cond_sub1> LIKE LINE OF lt_wh,` )
+    ( `               <cond_sub2> LIKE LINE OF lt_wh.` )
+    ( `` )
+    ( `** 1.1 검색 조건 동적 선택을 위한 테이블 등록` )
+    ( `lt_tables = VALUE #( ( prim_tab = 'PRPS' )` )
+    ( `                     ( prim_tab = 'MARA' ) ` )
+    ( `                     ( prim_tab = 'MSPR' ) ` )
+    ( `).` )
+    ( `` )
+    ( `** 1.2 동적 선택용 팝업에서 기본 표시되는 선택 조건 필드` )
+    ( `lt_fields = VALUE #(` )
+    ( `  ( tablename = 'PRPS'  fieldname = 'PBUKR' )` )
+    ( `  ( tablename = 'PRPS'  fieldname = 'POSID' ) ` )
+    ( `  ( tablename = 'PRPS'  fieldname = 'KZBWS' ) ` )
+    ( `  ( tablename = 'PRPS'  fieldname = 'GRPKZ' )` )
+    ( `  ( tablename = 'MARA'  fieldname = 'MTART' )` )
+    ( `  ( tablename = 'MARA'  fieldname = 'MATKL' )` )
+    ( `  ( tablename = 'MSPR'  fieldname = 'WERKS' )` )
+    ( `  ( tablename = 'MSPR'  fieldname = 'MATNR' )` )
+    ( `  ( tablename = 'MSPR'  fieldname = 'LGORT' )` )
+    ( `  ( tablename = 'MSPR'  fieldname = 'CHARG' )` )
+    ( `).` )
+    ( `` )
+    ( `** 1.3 기본값 설정 : PRPS-PBUKR = 1710, MSPR-WERKS = 1710. ` )
+  ).
+  PERFORM apnd_src_lines USING lt_a CHANGING ct_line.
+
+  IF g_script = 'DCLN'.
+    DATA(lt_b1) = VALUE string_table(
+      ( `DEFINE add_init_rng.` )
+      ( `  CLEAR: ls_selopt, ls_frange, lv_tabix_init, lv_tabix_frg.` )
+      ( `  ls_selopt = VALUE #( sign = &3  option = &4  low = &5 high = &6 ).` )
+      ( `  ` )
+      ( `  " 1) 같은 TABLENAME 행 찾기` )
+      ( `  READ TABLE lt_init_rng INTO ls_init_row` )
+      ( `       WITH KEY tablename = &2.` )
+      ( `  IF sy-subrc = 0.` )
+      ( `    lv_tabix_init = sy-tabix.` )
+      ( `  ELSE.` )
+      ( `    CLEAR ls_init_row.` )
+      ( `    ls_init_row-tablename = &2.` )
+      ( `  ENDIF.` )
+      ( `  ` )
+      ( `  " 2) 같은 FIELDNAME 행 찾기` )
+      ( `  READ TABLE ls_init_row-frange_t INTO ls_frange` )
+      ( `       WITH KEY fieldname = &1.` )
+      ( `  IF sy-subrc = 0.` )
+      ( `    lv_tabix_frg = sy-tabix.` )
+      ( `  ELSE.` )
+      ( `    CLEAR ls_frange.` )
+      ( `    ls_frange-fieldname = &1.` )
+      ( `  ENDIF.  ` )
+      ( `  ` )
+      ( `  " 3) selection option 누적` )
+      ( `  APPEND ls_selopt TO ls_frange-selopt_t.` )
+      ( `  ` )
+      ( `  " 4) frange_t 반영` )
+      ( `  IF lv_tabix_frg IS INITIAL.` )
+      ( `    APPEND ls_frange TO ls_init_row-frange_t.` )
+      ( `  ELSE.` )
+      ( `    MODIFY ls_init_row-frange_t FROM ls_frange INDEX lv_tabix_frg.` )
+      ( `  ENDIF.` )
+      ( `  ` )
+      ( `  " 5) lt_init_rng 반영` )
+      ( `  IF lv_tabix_init IS INITIAL.` )
+      ( `    APPEND ls_init_row TO lt_init_rng.` )
+      ( `  ELSE.` )
+      ( `    MODIFY lt_init_rng FROM ls_init_row INDEX lv_tabix_init.` )
+      ( `  ENDIF.` )
+      ( `END-OF-DEFINITION. "I=Include, E=Exclude; EQ, CP, BT, GE, GT, LE, LT` )
+      ( `` )
+      ( `add_init_rng 'PBUKR' 'PRPS' 'I' 'EQ' '1710' ''. "마크로 사용 예시` )
+    ).
+    PERFORM apnd_src_lines USING lt_b1 CHANGING ct_line.
+
+  ELSEIF g_script = 'DCLS'.
+    DATA(lt_b2) = VALUE string_table(
+      ( `PERFORM add_rng_cond IN PROGRAM (sy-cprog)` )
+      ( `        USING 'PRPS' 'PBUKR' 'I' 'EQ' '1710' '' "FORM  사용 예시` )
+      ( `        CHANGING lt_init_rng.` )
+      ( `` )
+    ).
+    PERFORM apnd_src_lines USING lt_b2 CHANGING ct_line.
+  ENDIF.
+
+  DATA(lt_c) = VALUE string_table(
+    ( `PERFORM add_rng_cond IN PROGRAM (sy-cprog)` )
+    ( `        USING 'MSPR' 'WERKS' 'I' 'EQ' '1710' '' "FORM  사용 예시` )
+    ( `        CHANGING lt_init_rng.` )
+    ( `` )
+  ).
+  PERFORM apnd_src_lines USING lt_c CHANGING ct_line.
+
+  IF g_script = 'DCLS'.
+
+    DATA(lt_src_DCLS) = VALUE string_table(
+      ( `** 1.4 동적 선택 초기화(간단한 형태 예시)` )
+      ( `** Ref. :  REPORT demo_free_selections, T-Code ME2N(REPORT rm06en00)` )
+      ( `**   CALL FUNCTION 'FREE_SELECTIONS_INIT' ` )
+      ( `** 1.5 동적 선택 팝업(다이얼로그) 표시하고 선택 조건 입력 받기` )
+      ( `**   CALL FUNCTION 'FREE_SELECTIONS_DIALOG' ` )
+      ( `"** 전역 Class로 구현하여 활용한 사례` )
+      ( `PERFORM set_ready_free_selections IN PROGRAM (sy-cprog)` )
+      ( `  USING lt_tables  ` )
+      ( `        lt_fields  ` )
+    ).
+    PERFORM apnd_src_lines USING lt_src_DCLS CHANGING ct_line.
+
+    IF sy-langu = '3'.
+      DATA(lt_sy_langu_3) = VALUE string_table(
+        ( `        '동적 선택 [MSPR(Main), PRPS(Sub1), MARA(Sub2)]' ` ) ).
+      PERFORM apnd_src_lines USING lt_sy_langu_3 CHANGING ct_line.
+    ELSE.
+      DATA(lt_sy_langu_E) = VALUE string_table(
+        ( `        'Dynamic Selection [MSPR(Main), PRPS(Sub1), MARA(Sub2)]' ` ) ).
+      PERFORM apnd_src_lines USING lt_sy_langu_E CHANGING ct_line.
+    ENDIF.
+
+    DATA(lt_src_DCLS2) = VALUE string_table(
+      ( `        lt_init_rng` )
+      ( `  CHANGING lv_selid lt_wh lv_DS_Xed. ` )
+      ( `` )
+      ( `IF lv_DS_Xed = abap_true.` )
+      ( `" MESSAGE '동적 선택 오류: 조회 실행 안 함!' TYPE 'I'.` )
+      ( `  RETURN.` )
+      ( `ENDIF.` )
+    ).
+    PERFORM apnd_src_lines USING lt_src_DCLS2 CHANGING ct_line.
+
+  ELSEIF g_script = 'DCLN'.
+
+    DATA(lt_src_DCLN) = VALUE string_table(
+      ( `** 1.4 동적 선택 초기화` )
+      ( `** Ref. :  REPORT demo_free_selections, T-Code ME2N(REPORT rm06en00)` )
+      ( `CALL FUNCTION 'FREE_SELECTIONS_INIT'` )
+      ( `  EXPORTING` )
+      ( `    kind             = 'T'` )
+      ( `    field_ranges_int = lt_init_rng` )
+      ( `  IMPORTING` )
+      ( `    selection_id     = lv_selid` )
+      ( `  TABLES` )
+      ( `    tables_tab       = lt_tables` )
+      ( `    fields_tab       = lt_fields` )
+      ( `  EXCEPTIONS` )
+      ( `    FIELDS_INCOMPLETE        = 01` )
+      ( `    FIELDS_NO_JOIN           = 02` )
+      ( `    FIELD_NOT_FOUND          = 03` )
+      ( `    NO_TABLES                = 04` )
+      ( `    TABLE_NOT_FOUND          = 05` )
+      ( `    EXPRESSION_NOT_SUPPORTED = 06` )
+      ( `    INCORRECT_EXPRESSION     = 07` )
+      ( `    ILLEGAL_KIND             = 08` )
+      ( `    AREA_NOT_FOUND           = 09` )
+      ( `    INCONSISTENT_AREA        = 10` )
+      ( `    KIND_F_NO_FIELDS_LEFT    = 11` )
+      ( `    KIND_F_NO_FIELDS         = 12` )
+      ( `    TOO_MANY_FIELDS          = 13` )
+      ( `    OTHERS                   = 99.` )
+      ( `IF sy-subrc <> 0.` )
+      ( `  DATA(LV_MSG) = SWITCH #( sy-subrc` )
+      ( `    WHEN 02 THEN 'I-FIELDS_NO_JOIN  - 테이블 간 조인 관계 없음'` )
+      ( `    WHEN 03 THEN 'I-FIELD_NOT_FOUND - lt_fields 필드명 확인'` )
+      ( `    WHEN 05 THEN 'I-TABLE_NOT_FOUND - lt_tables 테이블명 확인'` )
+      ( `    ELSE         |Init-Eerror (subrc={ sy-subrc })| ).` )
+      ( `  MESSAGE lv_msg TYPE 'I'.` )
+      ( `  RETURN.` )
+      ( `ENDIF.` )
+      ( `` )
+      ( `** 1.5 동적 선택 팝업(다이얼로그) 표시하고 선택 조건 입력 받기` )
+      ( `CALL FUNCTION 'FREE_SELECTIONS_DIALOG'` )
+      ( `  EXPORTING` )
+      ( `    selection_id  = lv_selid` )
+      ( `    title         = '동적 선택 [MSPR(Main), PRPS(Sub1), MARA(Sub2)]'` )
+      ( `    as_window     = ' '` )
+      ( `  IMPORTING` )
+      ( `    where_clauses = lt_wh` )
+      ( `  TABLES` )
+      ( `    fields_tab    = lt_fields` )
+      ( `  EXCEPTIONS` )
+      ( `    INTERNAL_ERROR     = 01` )
+      ( `    NO_ACTION          = 02` )
+      ( `    NO_FIELDS_SELECTED = 03` )
+      ( `    NO_TABLES_SELECTED = 04` )
+      ( `    SELID_NOT_FOUND    = 05` )
+      ( `    OTHERS             = 99.                   ` )
+      ( `IF sy-subrc <> 0.` )
+      ( `  CLEAR LV_MSG.` )
+      ( `  LV_MSG = SWITCH #( sy-subrc` )
+      ( `    WHEN 01 THEN 'D-INTERNAL_ERROR - 내부 오류'` )
+      ( `    WHEN 02 THEN 'D-NO_ACTION      - 동적 선택 취소'` )
+      ( `    ELSE         |Dialog-Error (subrc={ sy-subrc })| ).` )
+      ( `  MESSAGE lv_msg TYPE 'I'.` )
+      ( `  RETURN.` )
+      ( `ENDIF.` )
+    ).
+    PERFORM apnd_src_lines USING lt_src_DCLN CHANGING ct_line.
+
+  ENDIF.
+
+  DATA(lt_src_CM_Attached) = VALUE string_table(
+    ( `` )
+    ( `** 1.6 각 테이블 WHERE 조건 확보 (없으면 빈 항목 → 전체 조회)` )
+    ( `DEFINE make_cond.` )
+    ( `  CLEAR ls_wh_empty.` )
+    ( `  ASSIGN lt_wh[ tablename = &1 ] TO &2.` )
+    ( `  IF sy-subrc <> 0.` )
+    ( `    ls_wh_empty-tablename = &1.` )
+    ( `    APPEND ls_wh_empty TO lt_wh.` )
+    ( `    ASSIGN lt_wh[ tablename = &1 ] TO &2.` )
+    ( `  ENDIF.` )
+    ( `END-OF-DEFINITION.` )
+    ( `` )
+    ( `make_cond 'MSPR' <cond_main>.` )
+    ( `make_cond 'PRPS' <cond_sub1>.` )
+    ( `make_cond 'MARA' <cond_sub2>.` )
+    ( `` )
+    ( `** ================================================================== **` )
+    ( `** 종료 : 동적 선택 조건 설정 : cond_xxxx, table, 기본 필드 외 변경 불필요  **` )
+    ( `** ****************************************************************** **` )
+    ( `` )
+    ( `TYPES: BEGIN OF TY_DATA4ALV,` )
+    ( `  MATNR  LIKE MSPR-MATNR,` )
+    ( `  MAKTX  LIKE MAKT-MAKTX,` )
+    ( `  WERKS  LIKE MSPR-WERKS,` )
+    ( `  LGORT  LIKE MSPR-LGORT,` )
+    ( `  SOBKZ  LIKE MSPR-SOBKZ,` )
+    ( `  POSID  LIKE PRPS-POSID,` )
+    ( `  POST1  LIKE PRPS-POST1,` )
+    ( `  SPMON  LIKE S012-SPMON,` )
+    ( `  GSBEST LIKE S039-GSBEST,` )
+    ( `  LABST  LIKE MARD-LABST,` )
+    ( `  INSME  LIKE MARD-INSME,` )
+    ( `  SPEME  LIKE MARD-SPEME,` )
+    ( `  PSPHI  LIKE PRPS-PSPHI,` )
+    ( `  LFGJA  LIKE MSPR-LFGJA,` )
+    ( `  LFMON  LIKE MSPR-LFMON,` )
+    ( `  MTART  LIKE MARA-MTART,` )
+    ( `  MATKL  LIKE MARA-MATKL,` )
+    ( `END OF TY_DATA4ALV.` )
+    ( `DATA: LT_DATA TYPE TABLE OF TY_DATA4ALV.` )
+    ( `` )
+    ( `** 2. Query - CTE 내부에 조건 직접 적용, Outer Join 조건 적용에 주의` )
+    ( `TRY.` )
+    ( `  WITH` )
+    ( `    +STK AS (` )
+    ( `      SELECT MATNR, WERKS, LGORT, CHARG, SOBKZ, PSPNR, LFGJA, LFMON` )
+    ( `           , PRLAB AS LABST, PRINS AS INSME, PRSPE AS SPEME` )
+    ( `        FROM MSPR` )
+    ( `        WHERE (<cond_main>-where_tab)` )
+    ( `    ),` )
+    ( `    +TXT AS (` )
+    ( `      SELECT PSPNR, POSID, POST1, PSPHI` )
+    ( `        FROM PRPS` )
+    ( `        WHERE (<cond_sub1>-where_tab)` )
+    ( `    )` )
+    ( `  SELECT S~MATNR, MT~MAKTX, S~WERKS, S~LGORT, S~SOBKZ, T~POSID, T~POST1` )
+    ( `       , S~LABST, S~INSME,  S~SPEME, T~PSPHI, S~LFGJA, S~LFMON` )
+    ( `       , MARA~MTART, MARA~MATKL` )
+    ( `       , S~LABST + S~INSME + S~SPEME as GSBEST` )
+    ( `    FROM +STK AS S` )
+    ( `   INNER JOIN MARA ON S~MATNR = MARA~MATNR` )
+    ( `    LEFT OUTER JOIN +TXT AS T ON S~PSPNR = T~PSPNR` )
+    ( `    LEFT OUTER JOIN MAKT AS MT` )
+    ( `      ON S~MATNR = MT~MATNR AND MT~SPRAS = @SY-LANGU` )
+    ( `   WHERE (<cond_sub2>-where_tab)` )
+    ( `    INTO CORRESPONDING FIELDS OF TABLE @LT_DATA` )
+    ( `    UP TO 100 ROWS. "참고 : SELECT * INTO TABLE @DATA(LT_DATA)` )
+    ( `CATCH cx_sy_dynamic_osql_error INTO DATA(lx_err).` )
+    ( `  MESSAGE lx_err->get_text( ) TYPE 'E'.` )
+    ( `ENDTRY.` )
+    ( `` )
+    ( `SORT LT_DATA BY MATNR WERKS LGORT POSID.` )
+    ( `` )
+    ( `** 3. Loop` )
+    ( `* Field-Symbols: <alv> LIKE LINE OF lt_data. "TYPE TY_DATA4ALV.` )
+    ( `LOOP AT lt_data ASSIGNING "<alv>.    : 사전 Field-Symbols 선언 필요.` )
+    ( `                FIELD-SYMBOL(<alv>). " 사전 Field-Symbols 선언 불필요.` )
+    ( `  IF <alv>-LFGJA IS NOT INITIAL.` )
+    ( `    CONCATENATE <alv>-LFGJA <alv>-LFMON INTO <alv>-SPMON.` )
+    ( `  ENDIF.` )
+    ( `  "<alv>-GSBEST = <alv>-LABST + <alv>-INSME + <alv>-SPEME.` )
+    ( `EndLoop.` )
+    ( `` )
+    ( `** ****************************************************************** **` )
+    ( `** Navigation : from ALV HotSpot(Cell) to T-Code with the cell value  **` )
+    ( `** ================================================================== **` )
+    ( `** Navigation 1. Navigation Policy (Optional)` )
+    ( `** - Default: Hotspot ON / Double click OFF` )
+    ( `** - Change in script by calling host FORM below` )
+    ( `** PERFORM set_nav_policy IN PROGRAM zmmalv USING 'X' ''.` )
+    ( `**   1st param: hotspot ('X'/'')` )
+    ( `**   2nd param: double click ('X'/'')` )
+    ( `PERFORM set_nav_policy IN PROGRAM (sy-cprog) USING 'X' ''.` )
+    ( `` )
+    ( `** Navigation 2. Clickable Column Rule (for ALV navigation) ***` )
+    ( `** - Current policy: Hotspot single-click ON, double-click navigation OFF` )
+    ( `** - Register mapping in script (field in ALV, Action, ref1, ref2):` )
+    ( `PERFORM register_hotspot_action IN PROGRAM (sy-cprog) ` )
+    ( `  USING 'MATNR' 'MMPUR_MATERIAL_DISPLAY' 'WERKS' 'LGORT'. "MM03` )
+    ( `PERFORM register_hotspot_action IN PROGRAM (sy-cprog) ` )
+    ( `  USING 'LGORT' 'MMPUR_INVENTORY_DISPLAY' 'MATNR' 'WERKS'. "MMBE` )
+    ( `PERFORM register_hotspot_action IN PROGRAM (sy-cprog) ` )
+    ( `  USING 'POSID' 'CJ20N_WBS' '' ''. "CJ20N` )
+    ( `" PERFORM register_hotspot_action IN PROGRAM zmmalv ` )
+    ( `"   USING 'EBELN' 'ME_DISPLAY_PURCHASE_DOCUMENT' 'BSTYP' ''.` )
+    ( `" PERFORM register_hotspot_action IN PROGRAM zmmalv ` )
+    ( `"   USING 'AUFNR' 'CO03' '' ''. "CO03, IW33, ...` )
+  ).
+  PERFORM apnd_src_lines USING lt_src_CM_Attached CHANGING ct_line.
+
+* apnd_src '* Default mappings for MATNR/EBELN/AUFNR are already provided in "INIT_DEFAULT_HOTSPOT_ACTIONS".'.
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_SRC_DCLNorS
+*&---------------------------------------------------------------------*
+*&      Form  CHECK_EDITOR_SRC
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1
+*  <--  p2
+*----------------------------------------------------------------------*
+FORM CHECK_EDITOR_SRC .
+  DATA: BEGIN OF LT_LINE OCCURS 0,
+          LINE(255) TYPE C,
+        END OF LT_LINE.
+
+  CREATE OBJECT GR_EDITOR_SRC
+    EXPORTING
+      PARENT            = GR_SRC_CONTAINER
+      WORDWRAP_MODE     = CL_GUI_TEXTEDIT=>WORDWRAP_OFF.
+
+  CALL METHOD GR_EDITOR_SRC->SET_TOOLBAR_MODE
+    EXPORTING
+      TOOLBAR_MODE = CL_GUI_TEXTEDIT=>TRUE
+    EXCEPTIONS
+      OTHERS       = 1.
+
+  CLEAR: LT_LINE, LT_LINE[].
+
+*  lt_line-line = 'SELECT *'. APPEND lt_line.
+*  lt_line-line = '  INTO CORRESPONDING FIELDS OF TABLE lt_data'.
+*  APPEND lt_line.
+*  lt_line-line = '  UP TO 10 ROWS'. APPEND lt_line.
+*  lt_line-line = '  FROM mara.'. APPEND lt_line.
+
+  CALL METHOD GR_EDITOR_SRC->GET_TEXT_AS_R3TABLE
+    IMPORTING
+      TABLE  = LT_LINE[]
+    EXCEPTIONS
+      OTHERS = 1.
+  IF LT_LINE-LINE IS NOT INITIAL.
+    IF LT_LINE-LINE+0(6) = 'SELECT'.
+    ELSE.
+      MESSAGE E001(00) WITH 'SELECT 문장만 사용 가능합니다.'.
+    ENDIF.
+  ENDIF.
+
+ENDFORM.                    " ZMMALV_F01 > check_EDITOR_SRC
+*&---------------------------------------------------------------------*
+*&      Form  SET_EDITOR_OUT
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM SET_EDITOR_OUT .
+
+  CREATE OBJECT GR_EDITOR_OUT
+    EXPORTING
+      PARENT = GR_OUT_CONTAINER.
+
+  CALL METHOD GR_EDITOR_OUT->SET_TOOLBAR_MODE
+    EXPORTING
+      TOOLBAR_MODE = CL_GUI_TEXTEDIT=>TRUE
+    EXCEPTIONS
+      OTHERS       = 1.
+
+  CALL METHOD GR_EDITOR_OUT->SET_READONLY_MODE
+    EXPORTING
+      READONLY_MODE = 1.
+
+  CALL METHOD GR_EDITOR_OUT->SET_TEXTMODIFIED_STATUS
+    EXPORTING
+      STATUS = CL_GUI_TEXTEDIT=>FALSE.
+
+ENDFORM.                    " ZMMALV_F01 > SET_EDITOR_OUT
+*&---------------------------------------------------------------------*
+*&      Form  create_alv
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM CREATE_ALV TABLES PT_DATA.
+  g_alv_rowcount = LINES( pt_data ).
+  PERFORM SET_ALV.
+  PERFORM SET_LAYOUT TABLES PT_DATA.
+  PERFORM SET_FIELDCAT TABLES PT_DATA.
+
+  CALL METHOD CL_ALV_TABLE_CREATE=>TABLE_COPY
+    EXPORTING
+      IT_OUTTAB       = PT_DATA[]
+      IT_FIELDCATALOG = GT_FIELDCAT
+    IMPORTING
+      EP_TABLE        = GR_DATA.
+
+  ASSIGN GR_DATA->* TO <GT_MAIN>.
+
+  PERFORM SET_TOOLBAR.
+  PERFORM DISPLAY_ALV TABLES PT_DATA.
+ENDFORM.                    " ZMMALV_F01 > create_alv
+*&---------------------------------------------------------------------*
+*&      Form  set_alv
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_ALV.
+  CREATE OBJECT GR_ALV
+    EXPORTING
+      I_PARENT = GR_OUT_CONTAINER.
+
+  IF GR_EVENT_TYPES IS INITIAL.
+    CREATE OBJECT GR_EVENT_TYPES.
+  ENDIF.
+
+  IF GV_NAV_USE_DBLCLICK = 'X'.
+    SET HANDLER GR_EVENT_TYPES->HANDLE_DOUBLE_CLICK FOR GR_ALV.
+  ENDIF.
+
+  IF GV_NAV_USE_HOTSPOT = 'X'.
+    SET HANDLER GR_EVENT_TYPES->HANDLE_HOTSPOT_CLICK FOR GR_ALV.
+  ENDIF.
+ENDFORM.                    " ZMMALV_F01 > set_alv
+*&---------------------------------------------------------------------*
+*&      Form  set_layout
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_LAYOUT TABLES PT_DATA.
+  DATA: LV_TITLE TYPE STRING,
+        LV_COUNT TYPE STRING.
+
+  LV_COUNT = LINES( PT_DATA ).
+
+  CONCATENATE LV_COUNT '건의 데이터가 조회되었습니다.' INTO LV_TITLE
+              SEPARATED BY ' '.
+
+  GS_LAYOUT-SMALLTITLE  = 'X'.
+  GS_LAYOUT-NO_ROWMARK  = 'A'. "(or 'X')
+  GS_LAYOUT-ZEBRA       = 'X'.
+  GS_LAYOUT-CWIDTH_OPT = 'X'.
+  GS_LAYOUT-GRID_TITLE  = LV_TITLE.
+ENDFORM.                    " ZMMALV_F01 > set_layout
+*&---------------------------------------------------------------------*
+*&      Form  set_fieldcat
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_FIELDCAT TABLES PT_DATA.
+  TYPE-POOLS: SLIS, SYDES.
+  DATA: LT_SYDES      TYPE SYDES_DESC,
+        LS_NAME       TYPE SYDES_NAMEINFO,
+        LS_TYPE       TYPE SYDES_TYPEINFO,
+        LV_CNT        TYPE I,
+        LV_INDEX      TYPE SY-TABIX,
+        LV_NAME_INDEX TYPE SY-TABIX,
+        LV_HELP_INDEX TYPE SY-TABIX,
+        LV_NAME       TYPE STRING,
+        LV_TABLE      TYPE STRING,
+        LV_FIELD      TYPE STRING,
+        LV_HELP_NAME  TYPE STRING,
+        LV_STR        TYPE STRING.
+
+  DATA: LT_FIELDCAT TYPE SLIS_T_FIELDCAT_ALV,
+        LS_FIELDCAT TYPE SLIS_FIELDCAT_ALV.
+
+
+  DESCRIBE FIELD PT_DATA INTO LT_SYDES.
+  DELETE LT_SYDES-TYPES INDEX 1.
+  DESCRIBE TABLE LT_SYDES-TYPES LINES LV_CNT.
+
+  CLEAR : LV_INDEX, LV_STR.
+  DO LV_CNT TIMES.
+    ADD 1 TO LV_INDEX.
+    CLEAR: LS_FIELDCAT, LV_NAME, LV_TABLE, LV_FIELD, LV_HELP_NAME.
+    READ TABLE LT_SYDES-TYPES INTO LS_TYPE INDEX LV_INDEX.
+    LV_NAME_INDEX = LS_TYPE-IDX_NAME.
+    LV_HELP_INDEX = LS_TYPE-IDX_HELP_ID.
+
+    CLEAR : GS_FIELDCAT.
+
+    READ TABLE LT_SYDES-NAMES INTO LS_NAME INDEX LV_HELP_INDEX.
+    LV_HELP_NAME = LS_NAME-NAME.
+    WHILE LS_NAME-CONTINUE NE SPACE.
+      ADD 1 TO LV_HELP_INDEX.
+      READ TABLE LT_SYDES-NAMES INTO LS_NAME INDEX LV_HELP_INDEX.
+      CONCATENATE LV_HELP_NAME LS_NAME-NAME INTO LV_HELP_NAME.
+    ENDWHILE.
+    SPLIT LV_HELP_NAME AT '-' INTO LV_TABLE LV_FIELD.
+
+    READ TABLE LT_SYDES-NAMES INTO LS_NAME INDEX LV_NAME_INDEX.
+    LV_NAME = LS_NAME-NAME.
+    WHILE LS_NAME-CONTINUE NE SPACE.
+      ADD 1 TO LV_NAME_INDEX.
+      READ TABLE LT_SYDES-NAMES INTO LS_NAME INDEX LV_NAME_INDEX.
+      CONCATENATE LV_NAME LS_NAME-NAME INTO LV_NAME.
+    ENDWHILE.
+
+    LS_FIELDCAT-FIELDNAME = LV_NAME.
+    IF LV_TABLE IS NOT INITIAL AND LV_FIELD IS NOT INITIAL.
+      LS_FIELDCAT-REF_TABNAME = LV_TABLE.
+      LS_FIELDCAT-REF_FIELDNAME = LV_FIELD.
+    ELSE.
+      LS_FIELDCAT-SELTEXT_L = LV_NAME.
+      LS_FIELDCAT-SELTEXT_M = LV_NAME.
+      LS_FIELDCAT-SELTEXT_S = LV_NAME.
+    ENDIF.
+    LS_FIELDCAT-COL_POS = LV_INDEX.
+    APPEND LS_FIELDCAT TO LT_FIELDCAT.
+  ENDDO.
+
+  CALL FUNCTION 'LVC_TRANSFER_FROM_SLIS'
+    EXPORTING
+      IT_FIELDCAT_ALV = LT_FIELDCAT[]
+    IMPORTING
+      ET_FIELDCAT_LVC = GT_FIELDCAT
+    TABLES
+      IT_DATA         = PT_DATA[].
+
+  LOOP AT GT_FIELDCAT INTO GS_FIELDCAT.
+    READ TABLE GT_HOTSPOT_ACTIONS TRANSPORTING NO FIELDS
+         WITH KEY FIELDNAME = GS_FIELDCAT-FIELDNAME.
+    IF SY-SUBRC = 0.
+      GS_FIELDCAT-HOTSPOT = COND #( WHEN GV_NAV_USE_HOTSPOT = 'X' THEN 'X'
+                                    ELSE '' ).
+      MODIFY GT_FIELDCAT FROM GS_FIELDCAT.
+    ENDIF.
+  ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > set_fieldcat
+*&---------------------------------------------------------------------*
+*&      Form  set_toolbar
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_TOOLBAR.
+  CLEAR: GT_UI_FUNCTIONS, GT_UI_FUNCTIONS[].
+
+*  APPEND cl_gui_alv_grid=>mc_fc_loc_undo          TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_auf               TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_average           TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_back_classic      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_abc          TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_chain        TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_crbatch      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_crweb        TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_lineitems    TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_master_data  TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_more         TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_report       TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_xint         TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_call_xxl          TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_col_invisible     TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_col_optimize      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_current_variant   TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_data_save         TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_delete_filter     TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_deselect_all      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_detail            TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_expcrdata         TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_expcrdesig        TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_expcrtempl        TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_expmdb            TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_extend            TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_f4                TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_filter            TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_find              TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_fix_columns       TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_graph             TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_help              TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_info              TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_load_variant      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_loc_copy          TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_html              TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_loc_copy_row      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_loc_cut           TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_loc_move_row      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_loc_append_row    TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_loc_paste         TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_loc_paste_new_row TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_maintain_variant  TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_maximum           TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_minimum           TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_pc_file           TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_print             TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_print_back        TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_print_prev        TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_reprep            TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_save_variant      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_select_all        TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_send              TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_separator         TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_sort              TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_sort_asc          TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_sort_dsc          TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_subtot            TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_sum               TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_to_office         TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_to_rep_tree       TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_unfix_columns     TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_views             TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_view_crystal      TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_view_excel        TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_view_grid         TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_word_processor    TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_mb_export            TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_refresh           TO gt_ui_functions.
+*  APPEND cl_gui_alv_grid=>mc_fc_check             TO gt_ui_functions.
+
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_COPY            TO GT_UI_FUNCTIONS.
+  " line copy.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_COPY_ROW        TO GT_UI_FUNCTIONS.
+  " line copy.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_CUT             TO GT_UI_FUNCTIONS.
+  " .
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_DELETE_ROW      TO GT_UI_FUNCTIONS.
+  " line delete
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_INSERT_ROW      TO GT_UI_FUNCTIONS.
+  " line insert
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_MOVE_ROW        TO GT_UI_FUNCTIONS.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_APPEND_ROW      TO GT_UI_FUNCTIONS.
+  " .
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_PASTE           TO GT_UI_FUNCTIONS.
+  " To overwrite
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_PASTE_NEW_ROW   TO GT_UI_FUNCTIONS.
+  " To overwrite
+ENDFORM.                    " ZMMALV_F01 > set_toolbar
+*&---------------------------------------------------------------------*
+*&      Form  set_sort
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_SORT.
+ENDFORM.                    " ZMMALV_F01 > set_sort
+*&---------------------------------------------------------------------*
+*&      Form  set_filter
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_FILTER.
+ENDFORM.                    " ZMMALV_F01 > set_filter
+*&---------------------------------------------------------------------*
+*&      Form  set_style
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_STYLE.
+ENDFORM.                    " ZMMALV_F01 > set_style
+*&---------------------------------------------------------------------*
+*&      Form  display_alv
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM DISPLAY_ALV TABLES PT_DATA.
+  DATA: LS_VARIANT TYPE DISVARIANT.
+  LS_VARIANT-REPORT = SY-REPID.
+
+  CALL METHOD GR_ALV->SET_READY_FOR_INPUT
+    EXPORTING
+      I_READY_FOR_INPUT = 0.
+
+  CALL METHOD GR_ALV->SET_TABLE_FOR_FIRST_DISPLAY
+    EXPORTING
+      IT_TOOLBAR_EXCLUDING = GT_UI_FUNCTIONS
+      I_SAVE               = 'A'
+      IS_VARIANT           = LS_VARIANT
+      I_DEFAULT            = ' '
+      IS_LAYOUT            = GS_LAYOUT
+    CHANGING
+      IT_OUTTAB            = <GT_MAIN>
+      IT_FIELDCATALOG      = GT_FIELDCAT.
+
+ENDFORM.                    " ZMMALV_F01 > display_alv
+*&---------------------------------------------------------------------*
+*&      Form  RELEASE_OBJECT
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM RELEASE_OBJECT .
+  IF GR_ALV_TYPES IS NOT INITIAL.
+    GR_ALV_TYPES->FREE( ).
+    CLEAR GR_ALV_TYPES.
+  ENDIF.
+
+  IF GR_EDITOR_SRC IS NOT INITIAL.
+    GR_EDITOR_SRC->FREE( ).
+    CLEAR GR_EDITOR_SRC.
+  ENDIF.
+
+  IF GR_LEFT_CONTAINER IS NOT INITIAL.
+    GR_LEFT_CONTAINER->FREE( ).
+    CLEAR GR_LEFT_CONTAINER.
+  ENDIF.
+
+  IF GR_EDITOR_OUT IS NOT INITIAL.
+    GR_EDITOR_OUT->FREE( ).
+    CLEAR GR_EDITOR_OUT.
+  ENDIF.
+
+  IF GR_ALV IS NOT INITIAL.
+    GR_ALV->FREE( ).
+    CLEAR GR_ALV.
+  ENDIF.
+
+  IF GR_SPLITTER IS NOT INITIAL.
+    GR_SPLITTER->FREE( ).
+    CLEAR GR_SPLITTER.
+  ENDIF.
+
+  IF GR_CONTAINER IS NOT INITIAL.
+    GR_CONTAINER->FREE( ).
+    CLEAR GR_CONTAINER.
+  ENDIF.
+ENDFORM.                    " ZMMALV_F01 > RELEASE_OBJECT
+*&---------------------------------------------------------------------*
+*&      Form  create_alv_types
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM CREATE_ALV_TYPES.
+  PERFORM SET_ALV_TYPES.
+  PERFORM SET_LAYOUT_TYPES.
+  PERFORM SET_FIELDCAT_TYPES.
+  PERFORM SET_TOOLBAR_TYPES.
+  PERFORM SET_STYLE_TYPES.
+  PERFORM SET_EVENT_TYPES.
+  PERFORM DISPLAY_ALV_TYPES.
+ENDFORM.                    " ZMMALV_F01 > create_alv_types
+*&---------------------------------------------------------------------*
+*&      Form  SET_ALV_TYPES
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM SET_ALV_TYPES .
+  CREATE OBJECT GR_ALV_TYPES
+    EXPORTING
+      I_PARENT = GR_TYPE_CONTAINER.
+ENDFORM.                    " ZMMALV_F01 > SET_ALV_TYPES
+*&---------------------------------------------------------------------*
+*&      Form  SET_LAYOUT_TYPES
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM SET_LAYOUT_TYPES .
+  GS_LAYOUT_TYPES-SMALLTITLE  = 'X'.
+  GS_LAYOUT_TYPES-NO_ROWMARK  = ''. "(or 'X')
+  GS_LAYOUT_TYPES-SEL_MODE    = 'D'.
+  GS_LAYOUT_TYPES-ZEBRA       = 'X'.
+  GS_LAYOUT_TYPES-GRID_TITLE  = 'LT_DATA Internal Table'.
+ENDFORM.                    " ZMMALV_F01 > SET_LAYOUT_TYPES
+*&---------------------------------------------------------------------*
+*&      Form  SET_FIELDCAT_TYPES
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM SET_FIELDCAT_TYPES .
+  CLEAR GT_FIELDCAT_TYPES[].
+
+  DATA: LS_SLIS TYPE SLIS_T_FIELDCAT_ALV.
+
+  CALL FUNCTION 'REUSE_ALV_FIELDCATALOG_MERGE'
+    EXPORTING
+      I_PROGRAM_NAME         = SY-CPROG
+      I_INTERNAL_TABNAME     = 'GT_TYPES'
+      I_INCLNAME             = SY-CPROG
+      I_BYPASSING_BUFFER     = 'X'
+    CHANGING
+      CT_FIELDCAT            = LS_SLIS
+    EXCEPTIONS
+      INCONSISTENT_INTERFACE = 1
+      PROGRAM_ERROR          = 2
+      OTHERS                 = 3.
+
+  CALL FUNCTION 'LVC_TRANSFER_FROM_SLIS'
+    EXPORTING
+      IT_FIELDCAT_ALV = LS_SLIS
+    IMPORTING
+      ET_FIELDCAT_LVC = GT_FIELDCAT_TYPES
+    TABLES
+      IT_DATA         = GT_TYPES
+    EXCEPTIONS
+      IT_DATA_MISSING = 1
+      OTHERS          = 2.
+
+  " Customizing
+  LOOP AT GT_FIELDCAT_TYPES INTO GS_FIELDCAT_TYPES.
+    CLEAR : GS_FIELDCAT_TYPES-KEY, GS_FIELDCAT_TYPES-TECH,
+            GS_FIELDCAT_TYPES-NO_OUT, GS_FIELDCAT_TYPES-EDIT.
+
+    CASE GS_FIELDCAT_TYPES-FIELDNAME.
+      WHEN 'FIELDNAME'.
+        GS_FIELDCAT_TYPES-SELTEXT     = '필드'.
+        GS_FIELDCAT_TYPES-COLTEXT     = '필드'.
+        GS_FIELDCAT_TYPES-OUTPUTLEN   = 18.
+        GS_FIELDCAT_TYPES-COL_POS     = 1.
+        GS_FIELDCAT_TYPES-EDIT        = 'X'.
+      WHEN 'OPERATION'.
+        GS_FIELDCAT_TYPES-SELTEXT     = 'LIKE'.
+        GS_FIELDCAT_TYPES-COLTEXT     = 'LIKE'.
+        GS_FIELDCAT_TYPES-OUTPUTLEN   = 4.
+        GS_FIELDCAT_TYPES-COL_POS     = 2.
+      WHEN 'TYPENAME'.
+        GS_FIELDCAT_TYPES-SELTEXT     = '유형'.
+        GS_FIELDCAT_TYPES-COLTEXT     = '유형'.
+        GS_FIELDCAT_TYPES-OUTPUTLEN   = 18.
+        GS_FIELDCAT_TYPES-COL_POS     = 3.
+        GS_FIELDCAT_TYPES-EDIT        = 'X'.
+      WHEN OTHERS.
+        GS_FIELDCAT-NO_OUT = 'X'.
+    ENDCASE.
+
+    MODIFY GT_FIELDCAT_TYPES FROM GS_FIELDCAT_TYPES.
+  ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > SET_FIELDCAT_TYPES
+*&---------------------------------------------------------------------*
+*&      Form  SET_TOOLBAR_TYPES
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM SET_TOOLBAR_TYPES .
+  CLEAR: GT_UI_FUNCTIONS_TYPES, GT_UI_FUNCTIONS_TYPES[].
+
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_UNDO          TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_AUF               TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_AVERAGE           TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_BACK_CLASSIC      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_ABC          TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_CHAIN        TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_CRBATCH      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_CRWEB        TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_LINEITEMS    TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_MASTER_DATA  TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_MORE         TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_REPORT       TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_XINT         TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CALL_XXL          TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_COL_INVISIBLE     TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_COL_OPTIMIZE      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CURRENT_VARIANT   TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_DATA_SAVE         TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_DELETE_FILTER     TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_DESELECT_ALL      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_DETAIL            TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_EXPCRDATA         TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_EXPCRDESIG        TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_EXPCRTEMPL        TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_EXPMDB            TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_EXTEND            TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_F4                TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_FILTER            TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_FIND              TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_FIX_COLUMNS       TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_GRAPH             TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_HELP              TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_INFO              TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOAD_VARIANT      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_COPY          TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_HTML              TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_COPY_ROW      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_CUT           TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_MOVE_ROW      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_APPEND_ROW    TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_PASTE         TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_LOC_PASTE_NEW_ROW TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_MAINTAIN_VARIANT  TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_MAXIMUM           TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_MINIMUM           TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_PC_FILE           TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_PRINT             TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_PRINT_BACK        TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_PRINT_PREV        TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_REPREP            TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SAVE_VARIANT      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SELECT_ALL        TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SEND              TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SEPARATOR         TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SORT              TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SORT_ASC          TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SORT_DSC          TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SUBTOT            TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_SUM               TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_TO_OFFICE         TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_TO_REP_TREE       TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_UNFIX_COLUMNS     TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_VIEWS             TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_VIEW_CRYSTAL      TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_VIEW_EXCEL        TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_VIEW_GRID         TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_WORD_PROCESSOR    TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_MB_EXPORT            TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_REFRESH           TO GT_UI_FUNCTIONS_TYPES.
+  APPEND CL_GUI_ALV_GRID=>MC_FC_CHECK             TO GT_UI_FUNCTIONS_TYPES.
+ENDFORM.                    " ZMMALV_F01 > SET_TOOLBAR_TYPES
+*&---------------------------------------------------------------------*
+*&      Form  SET_STYLE_TYPES
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM SET_STYLE_TYPES .
+
+ENDFORM.                    " ZMMALV_F01 > SET_STYLE_TYPES
+*&---------------------------------------------------------------------*
+*&      Form  set_event_types
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM SET_EVENT_TYPES .
+  CREATE OBJECT GR_EVENT_TYPES.
+
+  GR_ALV_TYPES->REGISTER_EDIT_EVENT( CL_GUI_ALV_GRID=>MC_EVT_MODIFIED ).
+
+  SET HANDLER : GR_EVENT_TYPES->HANDLE_USER_COMMAND FOR GR_ALV_TYPES,
+                GR_EVENT_TYPES->HANDLE_TOOLBAR FOR GR_ALV_TYPES,
+                GR_EVENT_TYPES->HANDLE_MENU_BUTTON FOR GR_ALV_TYPES,
+                GR_EVENT_TYPES->HANDLE_DOUBLE_CLICK FOR GR_ALV_TYPES,
+                GR_EVENT_TYPES->HANDLE_DATA_CHANGED FOR GR_ALV_TYPES,
+                GR_EVENT_TYPES->HANDLE_DATA_CHANGED_FINISHED FOR GR_ALV_TYPES.
+
+  SET HANDLER : GR_EVENT_TYPES->HANDLE_EDITOR_DOUBLE_CLICK FOR GR_EDITOR_SRC.
+
+  CLEAR: GS_EVENT, GT_EVENTS.
+  GS_EVENT-EVENTID    = CL_GUI_TEXTEDIT=>EVENT_DOUBLE_CLICK.
+  GS_EVENT-APPL_EVENT = 'X'.
+  APPEND GS_EVENT TO GT_EVENTS.
+  CALL METHOD GR_EDITOR_SRC->SET_REGISTERED_EVENTS
+    EXPORTING
+      EVENTS = GT_EVENTS.
+ENDFORM.                    " ZMMALV_F01 > set_event
+*&---------------------------------------------------------------------*
+*&      Form  TOOLBAR_CLICK
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->P_FCODE  text
+*----------------------------------------------------------------------*
+FORM HANDLE_USER_COMMAND  USING    P_UCOMM.
+  DATA: LT_INDEX_ROWS TYPE LVC_T_ROW WITH HEADER LINE,
+        LT_CELLS      TYPE LVC_T_CELL WITH HEADER LINE.
+
+  CASE P_UCOMM.
+    WHEN 'INST'.
+      CLEAR: GT_TYPES.
+      GT_TYPES-OPERATION = 'LIKE'.
+      APPEND GT_TYPES.
+      PERFORM ALV_REFRESH USING GR_ALV_TYPES.
+
+    WHEN 'DELE'.
+      IF LINES( GT_TYPES ) GT 0.
+
+        CALL METHOD GR_ALV_TYPES->GET_SELECTED_ROWS
+          IMPORTING
+            ET_INDEX_ROWS = LT_INDEX_ROWS[].
+
+        SORT LT_INDEX_ROWS BY INDEX DESCENDING.
+
+        IF LINES( LT_INDEX_ROWS ) GT 0.
+          LOOP AT LT_INDEX_ROWS.
+            DELETE GT_TYPES INDEX LT_INDEX_ROWS-INDEX.
+          ENDLOOP.
+        ELSE.
+          CLEAR : LT_INDEX_ROWS, LT_INDEX_ROWS[].
+          CALL METHOD GR_ALV_TYPES->GET_SELECTED_CELLS
+            IMPORTING
+              ET_CELL =
+                        LT_CELLS[].
+
+          LOOP AT LT_CELLS.
+            LT_INDEX_ROWS-INDEX = LT_CELLS-ROW_ID-INDEX.
+            COLLECT LT_INDEX_ROWS.
+          ENDLOOP.
+
+          SORT LT_INDEX_ROWS BY INDEX DESCENDING.
+          LOOP AT LT_INDEX_ROWS.
+            DELETE GT_TYPES INDEX LT_INDEX_ROWS-INDEX.
+          ENDLOOP.
+
+        ENDIF.
+        PERFORM ALV_REFRESH USING GR_ALV_TYPES.
+      ENDIF.
+
+  ENDCASE.
+ENDFORM.                    " ZMMALV_F01 > TOOLBAR_CLICK
+*&---------------------------------------------------------------------*
+*&      Form  HANDLE_HOTSPOT_CLICK
+*&---------------------------------------------------------------------*
+FORM HANDLE_HOTSPOT_CLICK  USING    PS_COLUMN  STRUCTURE LVC_S_COL
+                                    PS_ROW_NO  STRUCTURE LVC_S_ROID.
+  IF GV_NAV_USE_HOTSPOT <> 'X'.
+    RETURN.
+  ENDIF.
+
+  PERFORM OPEN_MAPPED_TCODE_IN_NEW_MODE USING PS_COLUMN-FIELDNAME
+                                              PS_ROW_NO-ROW_ID.
+ENDFORM.                    " ZMMALV_F01 > HANDLE_HOTSPOT_CLICK
+*&---------------------------------------------------------------------*
+*&      Form  HANDLE_TOOLBAR
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->P_E_OBJECT  text
+*      -->P_E_UCOMM  text
+*----------------------------------------------------------------------*
+FORM HANDLE_TOOLBAR  USING    P_OBJECT  TYPE REF TO CL_ALV_EVENT_TOOLBAR_SET
+                              P_INTERACTIVE.
+
+  DATA: LS_TOOLBAR LIKE STB_BUTTON.
+
+  READ TABLE P_OBJECT->MT_TOOLBAR
+  WITH KEY FUNCTION = '&LOCAL&INSERT_ROW' INTO LS_TOOLBAR.
+  IF SY-SUBRC EQ 0.
+    LS_TOOLBAR-FUNCTION = 'INST'.
+    LS_TOOLBAR-TEXT     = '필드추가'.
+    MODIFY P_OBJECT->MT_TOOLBAR FROM LS_TOOLBAR INDEX SY-TABIX.
+  ENDIF.
+
+  READ TABLE P_OBJECT->MT_TOOLBAR
+  WITH KEY FUNCTION = '&LOCAL&DELETE_ROW' INTO LS_TOOLBAR.
+  IF SY-SUBRC EQ 0.
+    LS_TOOLBAR-FUNCTION = 'DELE'.
+    LS_TOOLBAR-TEXT     = '필드삭제'.
+    MODIFY P_OBJECT->MT_TOOLBAR FROM LS_TOOLBAR INDEX SY-TABIX.
+  ENDIF.
+
+ENDFORM.                    " ZMMALV_F01 > HANDLE_TOOLBAR
+*&---------------------------------------------------------------------*
+*&      Form  HANDLE_DOUBLE_CLICK
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->P_E_ROW  text
+*      -->P_E_COLUMN  text
+*      -->P_ES_ROW_NO  text
+*      -->P_ENDMETHOD  text
+*----------------------------------------------------------------------*
+FORM HANDLE_DOUBLE_CLICK  USING    PS_COLUMN  STRUCTURE LVC_S_COL
+                                   PS_ROW_NO  STRUCTURE LVC_S_ROID.
+  DATA: LT_BDC   TYPE TABLE OF BDCDATA WITH HEADER LINE,
+        LV_TABLE TYPE STRING,
+        LV_FIELD TYPE STRING.
+
+  DATA: LV_OBJNAME LIKE RSEDD0-DDOBJNAME,
+        LV_SECNAME LIKE D021S-FNAM.
+
+  IF PS_COLUMN-FIELDNAME = 'TYPENAME'.
+    READ TABLE GT_TYPES INDEX PS_ROW_NO-ROW_ID.
+
+    SPLIT GT_TYPES-TYPENAME AT '-' INTO LV_TABLE LV_FIELD.
+    MOVE: LV_TABLE TO LV_OBJNAME,
+          LV_FIELD TO LV_SECNAME.
+
+    CALL FUNCTION 'RS_DD_SHOW'
+      EXPORTING
+        OBJNAME = LV_OBJNAME
+        OBJTYPE = 'T'
+        POPUP   = ''
+        SECNAME = LV_SECNAME.
+
+  ELSE.
+    READ TABLE GT_HOTSPOT_ACTIONS TRANSPORTING NO FIELDS
+         WITH KEY FIELDNAME = PS_COLUMN-FIELDNAME.
+    IF SY-SUBRC = 0 AND GV_NAV_USE_DBLCLICK = 'X'.
+      PERFORM OPEN_MAPPED_TCODE_IN_NEW_MODE USING PS_COLUMN-FIELDNAME
+                                                  PS_ROW_NO-ROW_ID.
+    ENDIF.
+  ENDIF.
+
+ENDFORM.                    " ZMMALV_F01 > HANDLE_DOUBLE_CLICK
+*&---------------------------------------------------------------------*
+*&      Form  OPEN_MAPPED_TCODE_IN_NEW_MODE
+*&---------------------------------------------------------------------*
+FORM OPEN_MAPPED_TCODE_IN_NEW_MODE USING    P_FIELDNAME
+                                            P_ROW_ID.
+
+  FIELD-SYMBOLS: <LS_MAIN>  TYPE ANY,
+                 <LV_VALUE> TYPE ANY.
+
+  DATA: LV_KEY_VALUE(80)  TYPE C,
+    LV_REF1_VALUE(80)     TYPE C,
+    LV_REF2_VALUE(80)     TYPE C,
+    LV_ACTION             TYPE CHAR40,
+    LV_FIELDNAME          TYPE LVC_FNAME,
+    LV_REF1_FIELD         TYPE LVC_FNAME,
+    LV_REF2_FIELD         TYPE LVC_FNAME,
+    LV_MODE               TYPE SY-INDEX,
+    LV_TCODE              TYPE SY-TCODE,
+    LV_SKIP_1st_Scrn(1)   TYPE C VALUE 'N'.
+
+  CLEAR LV_TCODE.
+
+  LV_FIELDNAME = P_FIELDNAME.
+  TRANSLATE LV_FIELDNAME TO UPPER CASE.
+
+  READ TABLE GT_HOTSPOT_ACTIONS INTO GS_HOTSPOT_ACTION
+    WITH KEY FIELDNAME = LV_FIELDNAME.
+  IF SY-SUBRC <> 0.
+    RETURN.
+  ENDIF.
+
+  LV_ACTION     = GS_HOTSPOT_ACTION-ACTION_ID.
+  LV_REF1_FIELD = GS_HOTSPOT_ACTION-REF1.
+  LV_REF2_FIELD = GS_HOTSPOT_ACTION-REF2.
+
+  IF <GT_MAIN> IS NOT ASSIGNED.
+    RETURN.
+  ENDIF.
+
+  IF P_ROW_ID LE 0.
+    RETURN.
+  ENDIF.
+
+  READ TABLE <GT_MAIN> ASSIGNING <LS_MAIN> INDEX P_ROW_ID.
+  IF SY-SUBRC <> 0.
+    RETURN.
+  ENDIF.
+
+  ASSIGN COMPONENT LV_FIELDNAME OF STRUCTURE <LS_MAIN> TO <LV_VALUE>.
+  IF SY-SUBRC <> 0 OR <LV_VALUE> IS INITIAL.
+    RETURN.
+  ENDIF.
+
+  LV_KEY_VALUE = <LV_VALUE>.
+
+  IF LV_REF1_FIELD IS NOT INITIAL.
+    ASSIGN COMPONENT LV_REF1_FIELD OF STRUCTURE <LS_MAIN> TO <LV_VALUE>.
+    IF SY-SUBRC = 0.
+      LV_REF1_VALUE = <LV_VALUE>.
+    ENDIF.
+  ENDIF.
+
+  IF LV_REF2_FIELD IS NOT INITIAL.
+    ASSIGN COMPONENT LV_REF2_FIELD OF STRUCTURE <LS_MAIN> TO <LV_VALUE>.
+    IF SY-SUBRC = 0.
+      LV_REF2_VALUE = <LV_VALUE>.
+    ENDIF.
+  ENDIF.
+
+  LV_SKIP_1st_Scrn = 'N'.
+  CASE LV_ACTION.
+    WHEN 'MMPUR_MATERIAL_DISPLAY'. "OR 'MM03'.
+      LV_TCODE = 'MM03'.
+      SET PARAMETER ID 'MXX' FIELD SPACE.
+      SET PARAMETER ID 'MAT' FIELD SPACE.
+      SET PARAMETER ID 'WRK' FIELD SPACE.
+      SET PARAMETER ID 'LAG' FIELD SPACE.
+      SET PARAMETER ID 'MXX' FIELD 'KEDX'.
+      SET PARAMETER ID 'MAT' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'WRK' FIELD LV_REF1_VALUE.
+      ENDIF.
+      IF LV_REF2_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'LAG' FIELD LV_REF2_VALUE.
+      ENDIF.
+
+    WHEN 'ME_DISPLAY_PURCHASE_DOCUMENT'. "OR 'ME23N'
+      SET PARAMETER ID 'BES' FIELD SPACE.
+      SET PARAMETER ID 'CTR' FIELD SPACE.
+      SET PARAMETER ID 'SAG' FIELD SPACE.
+      SET PARAMETER ID 'ANF' FIELD SPACE.
+
+      IF LV_REF1_VALUE = 'K'.
+        LV_TCODE = 'ME33K'.
+        SET PARAMETER ID 'CTR' FIELD LV_KEY_VALUE.
+      ELSEIF LV_REF1_VALUE = 'L'.
+        LV_TCODE = 'ME33L'.
+        SET PARAMETER ID 'SAG' FIELD LV_KEY_VALUE.
+      ELSEIF LV_REF1_VALUE = 'A'.
+        LV_TCODE = 'ME43'.
+        SET PARAMETER ID 'ANF' FIELD LV_KEY_VALUE.
+      ELSE.
+        LV_TCODE = 'ME23N'.
+        SET PARAMETER ID 'BES' FIELD LV_KEY_VALUE.
+      ENDIF.
+
+    WHEN 'CO03'.
+      LV_TCODE = 'CO03'.
+      SET PARAMETER ID 'ANR' FIELD SPACE.
+      SET PARAMETER ID 'ANR' FIELD LV_KEY_VALUE.
+
+    WHEN 'MMPUR_ASN_DISPLAY'.
+      " ASN / Delivery Display (VL03N or VL33N depending on ESTKZ in REF1)
+      SET PARAMETER ID 'VLM' FIELD SPACE.
+      SET PARAMETER ID 'VLM' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL AND LV_REF1_VALUE <> '4'.
+        LV_TCODE = 'VL33N'.
+      ELSE.
+        LV_TCODE = 'VL03N'.
+      ENDIF.
+
+    WHEN 'MMPUR_INFO_RECORD_DISPLAY'.
+      " Purchasing Info Record Display (ME13)
+      LV_TCODE = 'ME13'.
+      SET PARAMETER ID 'INF' FIELD SPACE.
+      SET PARAMETER ID 'EKO' FIELD SPACE.
+      SET PARAMETER ID 'EIB' FIELD SPACE.
+      SET PARAMETER ID 'INF' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'EKO' FIELD LV_REF1_VALUE.
+        SET PARAMETER ID 'EIB' FIELD 'E'.
+      ENDIF.
+
+    WHEN 'MMPUR_INVENTORY_DISPLAY'.
+      " Stock Overview (MMBE)
+      LV_TCODE = 'MMBE'.
+      SET PARAMETER ID 'MAT' FIELD SPACE.
+      SET PARAMETER ID 'WRK' FIELD SPACE.
+      SET PARAMETER ID 'LAG' FIELD SPACE.
+      " SET PARAMETER ID 'LAG' FIELD LV_KEY_VALUE. "매핑 어려움.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'MAT' FIELD LV_REF1_VALUE.
+      ENDIF.
+      IF LV_REF2_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'WRK' FIELD LV_REF2_VALUE.
+      ENDIF.
+
+    WHEN 'MMPUR_QT_ARRANGEMENT_DISPLAY'.
+      " Quota Arrangement Display (MEQ3)
+      LV_TCODE = 'MEQ3'.
+      SET PARAMETER ID 'MAT' FIELD SPACE.
+      SET PARAMETER ID 'WRK' FIELD SPACE.
+      SET PARAMETER ID 'MAT' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'WRK' FIELD LV_REF1_VALUE.
+      ENDIF.
+
+    WHEN 'MMPUR_Q_INFORECORD_DISPLAY'.
+      " Quality Info Record Display (QI03) - KEY=LIFNR, REF1=MATNR, REF2=WERKS
+      LV_TCODE = 'QI03'.
+      SET PARAMETER ID 'LIF' FIELD SPACE.
+      SET PARAMETER ID 'MAT' FIELD SPACE.
+      SET PARAMETER ID 'WRK' FIELD SPACE.
+      SET PARAMETER ID 'LIF' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'MAT' FIELD LV_REF1_VALUE.
+      ENDIF.
+      IF LV_REF2_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'WRK' FIELD LV_REF2_VALUE.
+      ENDIF.
+
+    WHEN 'MMPUR_REQUISITION_DISPLAY'.
+      " Purchase Requisition Display (ME53N) - KEY=BANFN, REF1=BNFPO
+      LV_TCODE = 'ME53N'.
+      SET PARAMETER ID 'BAN' FIELD SPACE.
+      SET PARAMETER ID 'BAP' FIELD SPACE.
+      SET PARAMETER ID 'BAN' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'BAP' FIELD LV_REF1_VALUE.
+      ENDIF.
+
+    WHEN 'MMPUR_RFQ_QUOTATION_DISPLAY'.
+      " RFQ / Quotation Display (ME48) - KEY=ANFNR, REF1=ANFPS
+      LV_TCODE = 'ME48'.
+      SET PARAMETER ID 'ANF' FIELD SPACE.
+      SET PARAMETER ID 'BSP' FIELD SPACE.
+      SET PARAMETER ID 'ANF' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'BSP' FIELD LV_REF1_VALUE.
+      ENDIF.
+
+    WHEN 'MMPUR_SOURCE_LIST_DISPLAY'.
+      " Source List Display (ME03) - KEY=MATNR, REF1=WERKS
+      LV_TCODE = 'ME03'.
+      SET PARAMETER ID 'MAT' FIELD SPACE.
+      SET PARAMETER ID 'WRK' FIELD SPACE.
+      SET PARAMETER ID 'MAT' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'WRK' FIELD LV_REF1_VALUE.
+      ENDIF.
+
+    WHEN 'MMPUR_VENDOR_DISPLAY'.
+      " Vendor Master Display (MK03) - KEY=LIFNR, REF1=EKORG
+      LV_TCODE = 'MK03'.
+      SET PARAMETER ID 'LIF' FIELD SPACE.
+      SET PARAMETER ID 'EKO' FIELD SPACE.
+      SET PARAMETER ID 'LIF' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'EKO' FIELD LV_REF1_VALUE.
+      ENDIF.
+
+    WHEN 'MMPUR_VENDOR_EVAL_DISPLAY'.
+      " Vendor Evaluation Display (ME63) - KEY=LIFNR, REF1=EKORG
+      LV_TCODE = 'ME63'.
+      SET PARAMETER ID 'LIF' FIELD SPACE.
+      SET PARAMETER ID 'EKO' FIELD SPACE.
+      SET PARAMETER ID 'LIF' FIELD LV_KEY_VALUE.
+      IF LV_REF1_VALUE IS NOT INITIAL.
+        SET PARAMETER ID 'EKO' FIELD LV_REF1_VALUE.
+      ENDIF.
+
+    WHEN 'CJ20N_WBS'.
+      " WBS Element Display in Project Builder (CJ20N)
+      " KEY = PRPS-POSID (WBS Code, External format e.g. 'P-001.1.1')
+      LV_TCODE = 'CJ20N'.
+      LV_SKIP_1st_Scrn = 'Y'.
+      SET PARAMETER ID 'PRO' FIELD SPACE.
+      SET PARAMETER ID 'PRO' FIELD LV_KEY_VALUE.
+
+    WHEN OTHERS.
+      MESSAGE I001(00) WITH '핫스팟 액션이 정의되지 않았습니다.' LV_ACTION.
+      RETURN.
+  ENDCASE.
+
+  IF LV_TCODE IS INITIAL.
+    RETURN.
+  ENDIF.
+
+  CALL FUNCTION 'AUTHORITY_CHECK_TCODE'
+    EXPORTING
+      TCODE  = LV_TCODE
+    EXCEPTIONS
+      ok     = 0
+      not_ok = 1
+      OTHERS = 2.
+  IF SY-SUBRC <> 0.
+    MESSAGE I001(00) WITH '트랜잭션 실행 권한이 없습니다.' LV_TCODE.
+    RETURN.
+  ENDIF.
+
+  IF LV_SKIP_1st_Scrn = 'Y'.
+    CALL TRANSACTION LV_TCODE.
+  ELSE.
+    CALL TRANSACTION LV_TCODE AND SKIP FIRST SCREEN.
+  ENDIF.
+
+ENDFORM.                    " ZMMALV_F01 > OPEN_MAPPED_TCODE_IN_NEW_MODE
+*&---------------------------------------------------------------------*
+*&      Form  HANDLE_DATA_CHANGED
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->P_ER_DATA_CHANGED  text
+*----------------------------------------------------------------------*
+FORM HANDLE_DATA_CHANGED  USING PR_DATA_CHANGED
+                          TYPE REF TO CL_ALV_CHANGED_DATA_PROTOCOL.
+
+  DATA: LS_MOD  TYPE LVC_S_MODI.
+
+  SORT PR_DATA_CHANGED->MT_MOD_CELLS BY ROW_ID.
+
+  LOOP AT PR_DATA_CHANGED->MT_MOD_CELLS INTO LS_MOD.
+    READ TABLE GT_TYPES INDEX LS_MOD-ROW_ID.
+
+    CASE LS_MOD-FIELDNAME.
+      WHEN 'FIELDNAME'.
+        GT_TYPES-FIELDNAME = LS_MOD-VALUE.
+      WHEN 'TYPENAME'.
+        GT_TYPES-TYPENAME = LS_MOD-VALUE.
+    ENDCASE.
+
+    MODIFY GT_TYPES INDEX LS_MOD-ROW_ID.
+  ENDLOOP.
+
+ENDFORM.                    " ZMMALV_F01 > HANDLE_DATA_CHANGED
+*&---------------------------------------------------------------------*
+*&      Form  HANDLE_DATA_CHANGED_FINISHED
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->P_E_MODIFIED  text
+*      -->P_ET_GOOD_CELLS  text
+*----------------------------------------------------------------------*
+FORM HANDLE_DATA_CHANGED_FINISHED
+              TABLES  PT_GOOD_CELLS STRUCTURE LVC_S_MODI
+              USING P_MODIFIED.
+
+  DATA: LS_GOOD_CELL LIKE LVC_S_MODI.
+
+  LOOP AT PT_GOOD_CELLS INTO LS_GOOD_CELL.
+    READ TABLE GT_TYPES INDEX LS_GOOD_CELL-ROW_ID.
+
+    CASE LS_GOOD_CELL-FIELDNAME.
+      WHEN 'OPERATION'.
+        IF GT_TYPES-OPERATION EQ SPACE.
+          GT_TYPES-OPERATION = 'LIKE'.
+        ENDIF.
+    ENDCASE.
+
+    MODIFY GT_TYPES INDEX LS_GOOD_CELL-ROW_ID.
+  ENDLOOP.
+
+  PERFORM REFRESH_ALV_TYPES.
+
+ENDFORM.                    " ZMMALV_F01 > HANDLE_DATA_CHANGED_FINISHED
+*&---------------------------------------------------------------------*
+*&      Form  DISPLAY_ALV_TYPES
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM DISPLAY_ALV_TYPES .
+  DATA: LS_VARIANT TYPE DISVARIANT.
+  LS_VARIANT-REPORT = SY-REPID.
+
+  CALL METHOD GR_ALV_TYPES->SET_READY_FOR_INPUT
+    EXPORTING
+      I_READY_FOR_INPUT = 1.
+
+  CALL METHOD GR_ALV_TYPES->SET_TABLE_FOR_FIRST_DISPLAY
+    EXPORTING
+      IT_TOOLBAR_EXCLUDING = GT_UI_FUNCTIONS_TYPES
+      I_SAVE               = 'A'
+      IS_LAYOUT            = GS_LAYOUT_TYPES
+    CHANGING
+      IT_OUTTAB            = GT_TYPES[]
+      IT_FIELDCATALOG      = GT_FIELDCAT_TYPES.
+ENDFORM.                    " ZMMALV_F01 > DISPLAY_ALV_TYPES
+*&---------------------------------------------------------------------*
+*&      Form  HANDLE_MENU_BUTTON
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->P_E_OBJECT  text
+*      -->P_E_UCOMM  text
+*----------------------------------------------------------------------*
+FORM HANDLE_MENU_BUTTON  USING    P_OBJECT
+                                  P_UCOMM.
+ENDFORM.                    " ZMMALV_F01 > HANDLE_MENU_BUTTON
+*&---------------------------------------------------------------------*
+*&      Form  HANDLE_EDITOR_DOUBLE_CLICK
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*  -->  p1        text
+*  <--  p2        text
+*----------------------------------------------------------------------*
+FORM HANDLE_EDITOR_DOUBLE_CLICK .
+  DATA: LV_FROM_LINE    TYPE I,
+        LV_FROM_POS     TYPE I,
+        LV_TO_LINE      TYPE I,
+        LV_TO_POS       TYPE I,
+        LT_TEXT         LIKE TABLE OF LINE,
+        LV_TEXT         LIKE LINE,
+        LV_TABLE        TYPE STRING,
+        LV_FIELD        TYPE STRING,
+        LV_TEXT_LEN     TYPE I,
+        LV_LEFT_POS     TYPE I,
+        LV_RIGHT_POS    TYPE I,
+        LV_CHECK        TYPE C,
+        LV_INDEX        TYPE I,
+        LV_COUNT        TYPE I,
+        LV_TABNAME      LIKE DD03L-TABNAME,
+        LV_MESSAGE(255).
+        DATA: LV_SUBRC        TYPE SY-SUBRC.
+  DATA: LV_OBJNAME LIKE RSEDD0-DDOBJNAME,
+        LV_SECNAME LIKE D021S-FNAM.
+
+  CALL METHOD GR_EDITOR_SRC->GET_SELECTION_POS
+    IMPORTING
+      FROM_LINE = LV_FROM_LINE
+      FROM_POS  = LV_FROM_POS
+      TO_LINE   = LV_TO_LINE
+      TO_POS    = LV_TO_POS.
+
+  IF LV_FROM_LINE LE 0.
+    RETURN.
+  ENDIF.
+
+  CALL METHOD GR_EDITOR_SRC->GET_TEXT_AS_R3TABLE
+    IMPORTING
+      TABLE = LT_TEXT
+    EXCEPTIONS
+      POTENTIAL_DATA_LOSS     = 1
+      ERROR_CNTL_CALL_METHOD  = 2
+      OTHERS                  = 3.
+
+  LV_SUBRC = SY-SUBRC.
+  IF LV_SUBRC <> 0.
+    MESSAGE '더블클릭 분석 중 텍스트 변환 오류가 발생했습니다. 긴 라인은 분리 후 다시 시도하십시오.' TYPE 'S' DISPLAY LIKE 'I'.
+    RETURN.
+  ENDIF.
+
+  SUBTRACT 1 FROM LV_FROM_POS.
+  SUBTRACT 1 FROM LV_TO_POS.
+
+  READ TABLE LT_TEXT INDEX LV_FROM_LINE INTO LV_TEXT.
+  IF SY-SUBRC <> 0.
+    RETURN.
+  ENDIF.
+
+  IF LV_FROM_POS LT 0.
+    LV_FROM_POS = 0.
+  ENDIF.
+
+  LV_TEXT_LEN = STRLEN( LV_TEXT ).
+  IF LV_TEXT_LEN LE 0 OR LV_FROM_POS GE LV_TEXT_LEN.
+    RETURN.
+  ENDIF.
+
+  PERFORM IS_WORD_CHAR USING  LV_TEXT+LV_FROM_POS(1)
+                              LV_CHECK.
+  IF LV_CHECK NE 'X'.
+    EXIT.
+  ENDIF.
+
+  LV_LEFT_POS   = LV_FROM_POS.
+  LV_RIGHT_POS  = LV_FROM_POS.
+
+  DO LV_FROM_POS TIMES.
+    SUBTRACT 1 FROM LV_LEFT_POS.
+    IF LV_LEFT_POS LT 0.
+      EXIT.
+    ENDIF.
+    PERFORM IS_WORD_CHAR USING  LV_TEXT+LV_LEFT_POS(1)
+                                LV_CHECK.
+    IF LV_CHECK NE 'X'.
+      EXIT.
+    ENDIF.
+  ENDDO.
+
+  LV_COUNT  = LV_TEXT_LEN - LV_FROM_POS.
+  LV_RIGHT_POS  = LV_FROM_POS.
+  DO LV_COUNT TIMES.
+    PERFORM IS_WORD_CHAR USING  LV_TEXT+LV_RIGHT_POS(1)
+                                LV_CHECK.
+    IF LV_CHECK NE 'X'.
+      EXIT.
+    ENDIF.
+
+    ADD 1 TO LV_RIGHT_POS.
+  ENDDO.
+
+  PERFORM IS_WORD_CHAR USING  LV_TEXT+LV_LEFT_POS(1)
+                              LV_CHECK.
+  IF LV_CHECK NE 'X'.
+    ADD 1 TO LV_LEFT_POS.
+  ENDIF.
+  LV_COUNT = LV_RIGHT_POS - LV_LEFT_POS.
+  LV_TEXT = LV_TEXT+LV_LEFT_POS(LV_COUNT).
+
+  TRANSLATE LV_TEXT TO UPPER CASE.
+  SPLIT LV_TEXT AT '-' INTO LV_TABLE LV_FIELD.
+  MOVE: LV_TABLE  TO LV_OBJNAME,
+        LV_FIELD  TO LV_SECNAME.
+
+  SELECT SINGLE TABNAME
+    INTO LV_TABNAME
+    FROM DD03L
+   WHERE TABNAME = LV_TABLE.
+  IF SY-SUBRC EQ 0.
+    CONCATENATE LV_TABLE '테이블의 필드목록을 LT_DATA 인터널테이블에'
+                '추가하시겠습니까?' INTO LV_MESSAGE SEPARATED BY ' '.
+    CALL FUNCTION 'POPUP_TO_CONFIRM'
+      EXPORTING
+        TEXT_QUESTION = LV_MESSAGE
+      IMPORTING
+        ANSWER        = LV_CHECK.
+    IF LV_CHECK EQ '1'.
+      PERFORM APPEND_LTDATA_TABLE USING LV_TABLE.
+      EXIT.
+    ENDIF.
+  ENDIF.
+
+  CALL FUNCTION 'RS_DD_SHOW'
+    EXPORTING
+      OBJNAME = LV_OBJNAME
+      OBJTYPE = 'T'
+      POPUP   = ''
+      SECNAME = LV_SECNAME.
+
+ENDFORM.                    " ZMMALV_F01 > HANDLE_EDITOR_DOUBLE_CLICK
+*&---------------------------------------------------------------------*
+*&      Form  add_rng_cond
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->P_LV_TABLE  text
+*----------------------------------------------------------------------*
+*      Usage in the Left Script Pane
+*        PERFORM add_rng_cond IN PROGRAM (sy-cprog)
+*            USING 'WERKS' 'MSPR' 'I' 'EQ' '1234' ''  "Ex1
+*            USING 'TABNAME' 'ZMMVCDSTABFLD' 'I' 'EQ' 'EKKO' ''     "Ex2
+*            USING 'TABNAME' 'ZMMVCDSTABFLD' 'E' 'CP' 'EK*'  ''     "Ex3
+*            USING 'TABNAME' 'ZMMVCDSTABFLD' 'I' 'BT' 'EKAA' 'EKZZ' "Ex4
+*            CHANGING lt_init_rng.
+*----------------------------------------------------------------------*
+FORM add_rng_cond
+  USING    iv_tablename TYPE tabname
+           iv_fieldname TYPE fieldname
+           iv_sign      TYPE ddsign
+           iv_option    TYPE ddoption
+           iv_low       TYPE tabname
+           iv_high      TYPE tabname
+  CHANGING ct_init_rng  TYPE rsds_trange.
+
+  DATA: ls_init_row LIKE LINE OF ct_init_rng,
+        ls_frange   LIKE LINE OF ls_init_row-frange_t,
+        ls_selopt   LIKE LINE OF ls_frange-selopt_t,
+        ls_selopt_local  LIKE ls_selopt,
+        lv_sign          TYPE c LENGTH 1,
+        lv_option        TYPE c LENGTH 2.
+
+  FIELD-SYMBOLS:
+    <ls_init_row>   LIKE LINE OF ct_init_rng,
+    <ls_frange>     LIKE LINE OF ls_init_row-frange_t.
+
+  lv_sign   = iv_sign.   TRANSLATE lv_sign   TO UPPER CASE.
+  lv_option = iv_option. TRANSLATE lv_option TO UPPER CASE.
+
+  " 1) 기본 검증
+  IF lv_sign <> 'I' AND lv_sign <> 'E'.
+    MESSAGE e398(00) WITH |SIGN 값 오류: { iv_sign } (I 또는 E만 허용)|.
+  ENDIF.
+
+  CASE lv_option.
+    WHEN 'EQ' OR 'NE' OR 'CP' OR 'NP'
+      OR 'BT' OR 'NB'
+      OR 'GE' OR 'GT' OR 'LE' OR 'LT'.
+      " 허용
+    WHEN OTHERS.
+      MESSAGE e398(00) WITH |OPTION 값 오류: { iv_option }|.
+  ENDCASE.
+
+  IF ( lv_option = 'BT' OR lv_option = 'NB' ) AND iv_high IS INITIAL.
+    MESSAGE e398(00) WITH |OPTION { lv_option } 사용 시 HIGH 값이 필요합니다.|.
+  ENDIF.
+
+  " 2) TABLENAME row 찾기 / 없으면 생성
+  READ TABLE ct_init_rng ASSIGNING <ls_init_row>
+       WITH KEY tablename = iv_tablename.
+  IF sy-subrc <> 0.
+    APPEND INITIAL LINE TO ct_init_rng ASSIGNING <ls_init_row>.
+    <ls_init_row>-tablename = iv_tablename.
+  ENDIF.
+
+  " 3) FIELDNAME row 찾기 / 없으면 생성
+  READ TABLE <ls_init_row>-frange_t ASSIGNING <ls_frange>
+       WITH KEY fieldname = iv_fieldname.
+  IF sy-subrc <> 0.
+    APPEND INITIAL LINE TO <ls_init_row>-frange_t ASSIGNING <ls_frange>.
+    <ls_frange>-fieldname = iv_fieldname.
+  ENDIF.
+
+  " 4) 같은 조건 중복 추가 방지
+  READ TABLE <ls_frange>-selopt_t TRANSPORTING NO FIELDS
+       WITH KEY sign   = lv_sign
+                option = lv_option
+                low    = iv_low
+                high   = iv_high.
+  IF sy-subrc = 0.
+    RETURN.
+  ENDIF.
+
+  " 5) 조건 append
+  CLEAR ls_selopt_local.
+  ls_selopt_local-sign   = lv_sign.
+  ls_selopt_local-option = lv_option.
+  ls_selopt_local-low    = iv_low.
+
+  IF lv_option = 'BT' OR lv_option = 'NB'.
+    ls_selopt_local-high = iv_high.
+  ENDIF.
+
+  APPEND ls_selopt_local TO <ls_frange>-selopt_t.
+
+ENDFORM.                    " ZMMALV_F01 > add_rng_cond
+*&---------------------------------------------------------------------*
+*&      Form  APPEND_LTDATA_TABLE
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->P_LV_TABLE  text
+*----------------------------------------------------------------------*
+FORM APPEND_LTDATA_TABLE  USING    P_TABLE.
+  DATA: BEGIN OF LT_FIELDNAME OCCURS 0,
+          FIELDNAME LIKE DD03L-FIELDNAME,
+        END OF LT_FIELDNAME.
+  DATA: LV_TYPENAME LIKE GT_TYPES-TYPENAME.
+
+  SELECT FIELDNAME
+    INTO CORRESPONDING FIELDS OF TABLE LT_FIELDNAME
+    FROM DD03L
+   WHERE TABNAME = P_TABLE
+     AND COMPTYPE NOT IN ('S','L','N').
+
+  LOOP AT LT_FIELDNAME.
+    CONCATENATE P_TABLE '-' LT_FIELDNAME-FIELDNAME INTO LV_TYPENAME.
+    READ TABLE GT_TYPES WITH KEY  FIELDNAME = LT_FIELDNAME-FIELDNAME
+                                  TYPENAME  = LV_TYPENAME.
+    IF SY-SUBRC EQ 0.
+      CONTINUE.
+    ENDIF.
+
+    GT_TYPES-FIELDNAME  = LT_FIELDNAME-FIELDNAME.
+    GT_TYPES-OPERATION  = 'LIKE'.
+    GT_TYPES-TYPENAME   = LV_TYPENAME.
+    APPEND GT_TYPES.
+  ENDLOOP.
+
+  PERFORM REFRESH_ALV_TYPES.
+ENDFORM.                    " ZMMALV_F01 > APPEND_LTDATA_TABLE
+*&---------------------------------------------------------------------*
+*& FORM set_ready_free_selections
+*&   - Added 2026-09-17, Suggested by Github Copilot
+*&   - Modified 2026-09-17, Corrected TABLES parameter syntax
+*&   - Q14 Fix: Changed TABLES to IMPORTING with explicit TYPE declarations
+*&   - Modified 2026-09-18, changeed string to sy-title of iv_title
+*&     AI에게는 abapfs_analyze_dumps라는, ST22 덤프의 "오류 분석" 전체 원문을
+*&     직접 조회할 수 있는 도구가 있었는데 확인하지 않고 추측을 통해 수정해서
+*&     오류를 해결하는데 오래 걸렸다. 이번에는 이 도구를 실제로 사용하여
+*&     "TITLE 파라미터 타입이 LIKE SY-TITLE인데 STRING을 넘겨서 문제"라는
+*&     정확한 한 줄을 확인했다. 이걸 훨씬 일찍 확인했어야 했다.
+*&   - 향후 Runtime Error 발생 시 대처 사항(Prompt에 반영)
+*&     런타임 에러 발생했다. ST22 덤프의 '오류 분석(Error analysis)' 섹션 전체 원문을
+*&     abapfs_analyze_dumps와 같은 도구로 직접 조회해서 정확한 원인을 확인한 후에
+*&     대응 방안을 제시하라. 즉, 짐작하지 말고 확정된 근거로만 진단하고 제안하라.
+*&---------------------------------------------------------------------*
+FORM set_ready_free_selections
+  USING
+    it_tables       TYPE ANY TABLE
+    it_fields       TYPE ANY TABLE
+    iv_title        TYPE sy-title
+    it_init_rng     TYPE rsds_trange
+  CHANGING
+    cv_selid        TYPE rsdynsel-selid
+    ct_wh           TYPE rsds_twhere
+    cv_cancelled    TYPE abap_bool .
+
+  DATA: lv_msg        TYPE string,
+        lt_tab_local  TYPE TABLE OF rsdstabs,
+        lt_fld_local  TYPE TABLE OF rsdsfields.
+
+  CLEAR: cv_cancelled.
+
+  APPEND LINES OF it_tables TO lt_tab_local.
+  APPEND LINES OF it_fields TO lt_fld_local.
+
+  CALL FUNCTION 'FREE_SELECTIONS_INIT'
+    EXPORTING
+      kind             = 'T'
+      field_ranges_int = it_init_rng
+    IMPORTING
+      selection_id     = cv_selid
+    TABLES
+      tables_tab       = lt_tab_local
+      fields_tab       = lt_fld_local
+    EXCEPTIONS
+      FIELDS_INCOMPLETE        = 01
+      FIELDS_NO_JOIN           = 02
+      FIELD_NOT_FOUND          = 03
+      NO_TABLES                = 04
+      TABLE_NOT_FOUND          = 05
+      EXPRESSION_NOT_SUPPORTED = 06
+      INCORRECT_EXPRESSION     = 07
+      ILLEGAL_KIND             = 08
+      AREA_NOT_FOUND           = 09
+      INCONSISTENT_AREA        = 10
+      KIND_F_NO_FIELDS_LEFT    = 11
+      KIND_F_NO_FIELDS         = 12
+      TOO_MANY_FIELDS          = 13
+      OTHERS                   = 99.
+
+  IF sy-subrc <> 0.
+    cv_cancelled = abap_true.
+    lv_msg = SWITCH #( sy-subrc
+      WHEN 02 THEN 'I-FIELDS_NO_JOIN - 테이블 간 조인 관계 없음'
+      WHEN 03 THEN 'I-FIELD_NOT_FOUND - it_fields 필드명 확인'
+      WHEN 05 THEN 'I-TABLE_NOT_FOUND - it_tables 테이블명 확인'
+      ELSE         |Init-Error (subrc={ sy-subrc })| ).
+    MESSAGE lv_msg TYPE 'I'.
+    RETURN.
+  ENDIF.
+
+  CALL FUNCTION 'FREE_SELECTIONS_DIALOG'
+    EXPORTING
+      selection_id  = cv_selid
+      title         = iv_title
+      as_window     = ' '
+    IMPORTING
+      where_clauses = ct_wh
+    TABLES
+      fields_tab    = lt_fld_local
+    EXCEPTIONS
+      INTERNAL_ERROR     = 01
+      NO_ACTION          = 02
+      NO_FIELDS_SELECTED = 03
+      NO_TABLES_SELECTED = 04
+      SELID_NOT_FOUND    = 05
+      OTHERS             = 99.
+
+  IF sy-subrc <> 0.
+    cv_cancelled = abap_true.
+    CLEAR: lv_msg.
+    lv_msg = SWITCH #( sy-subrc
+      WHEN 01 THEN 'D-INTERNAL_ERROR - 내부 오류'
+      WHEN 02 THEN 'D-NO_ACTION - 동적 선택 취소'
+      ELSE         |Dialog-Error (subrc={ sy-subrc })| ).
+    MESSAGE lv_msg TYPE 'I'.
+    RETURN.
+  ENDIF.
+
+ENDFORM.                    " ZMMALV_F01 > set_ready_free_selections
+*&---------------------------------------------------------------------*
+*&      Form  alv_refresh
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      -->PR_ALV     text
+*----------------------------------------------------------------------*
+FORM ALV_REFRESH  USING    PR_ALV TYPE REF TO CL_GUI_ALV_GRID.
+  DATA : LS_STABLE TYPE LVC_S_STBL.
+
+  LS_STABLE-ROW = 'X'.
+  LS_STABLE-COL = 'X'.
+
+  PR_ALV->REFRESH_TABLE_DISPLAY(
+    EXPORTING
+      I_SOFT_REFRESH  = 'X'
+      IS_STABLE        = LS_STABLE
+  ).
+ENDFORM.                    " ZMMALV_F01 > alv_refresh
+*&---------------------------------------------------------------------*
+*&      Form  refresh_alv
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM REFRESH_ALV.
+  G_REFRESH_ALV = 'X'.
+ENDFORM.                    " ZMMALV_F01 > refresh_alv
+*&---------------------------------------------------------------------*
+*&      Form  refresh_alv_types
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+FORM REFRESH_ALV_TYPES.
+  G_REFRESH_ALV_TYPES = 'X'.
+ENDFORM.                    " ZMMALV_F01 > refresh_alv_types
+*&---------------------------------------------------------------------*
+*&      Form  is_word_char
+*&---------------------------------------------------------------------*
+*       text
+*----------------------------------------------------------------------*
+*      --> P_CHAR     Char
+*      --> P_CHECK    Char
+*----------------------------------------------------------------------*
+FORM IS_WORD_CHAR USING P_CHAR  TYPE C
+                        P_CHECK TYPE C.
+  DATA: LV_WORD_CHARS TYPE STRING,
+        LV_INDEX      TYPE I,
+        LV_COUNT      TYPE I.
+  LV_WORD_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890_-'.
+
+  CLEAR P_CHECK.
+  LV_INDEX  = 0.
+  LV_COUNT  = STRLEN( LV_WORD_CHARS ).
+  DO LV_COUNT TIMES.
+    IF LV_WORD_CHARS+LV_INDEX(1) EQ P_CHAR.
+      P_CHECK = 'X'.
+      EXIT.
+    ENDIF.
+    ADD 1 TO LV_INDEX.
+  ENDDO.
+ENDFORM.                    " ZMMALV_F01 > is_word_cha
